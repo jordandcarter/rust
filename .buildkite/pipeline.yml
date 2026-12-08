@@ -1,0 +1,17 @@
+env:
+  PR_CI_JOB: "1"
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+  CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT: "true"
+  SCCACHE_BUCKET: rust-lang-ci-sccache2
+  SCCACHE_REGION: us-west-1
+  CACHE_DOMAIN: ci-caches.rust-lang.org
+
+steps:
+  - label: ":rust: test-tidy (smoke)"
+    key: test-tidy
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-large
+    env:
+      CI_JOB_NAME: test-tidy
+      SKIP_SUBMODULES: src/gcc
