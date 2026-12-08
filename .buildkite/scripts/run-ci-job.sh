@@ -60,8 +60,9 @@ else
 fi
 t_img1=$(date +%s)
 
-# Prepare objdir (use tmpfs on 60GB+ RAM machines for fast I/O)
-objdir="${root_dir}/obj"
+# Prepare objdir outside the checkout tree (use tmpfs on 60GB+ RAM machines)
+objdir="/tmp/rust-obj"
+rm -rf "${objdir}"
 mkdir -p "${objdir}"
 mounted_tmpfs=0
 if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 60 ]; then
@@ -70,7 +71,7 @@ if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 60 ]; then
     tmpfs_size="72g"
   fi
   echo "Mounting ${tmpfs_size} tmpfs on ${objdir}"
-  if mount -t tmpfs -o "size=${tmpfs_size}" tmpfs "${objdir}"; then
+  if mount -t tmpfs -o "size=${tmpfs_size},mode=0755" tmpfs "${objdir}"; then
     mounted_tmpfs=1
   fi
 fi
@@ -78,6 +79,7 @@ cleanup() {
   if [ "${mounted_tmpfs}" = "1" ]; then
     umount "${objdir}" 2>/dev/null || true
   fi
+  rm -rf "${objdir}" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -108,16 +110,6 @@ if [ -n "${RESTORE_STAGE_ARTIFACT:-}" ]; then
 fi
 t_art1=$(date +%s)
 
-# Run container as non-root uid 1000 so permission-denied tests behave like GHA
-target_uid=1000
-chown -R "${target_uid}:${target_uid}" "${objdir}" /tmp/toolstate
-if [ "$(stat -c %u "${cargo_home}")" != "${target_uid}" ]; then
-  chown -R "${target_uid}:${target_uid}" "${cargo_home}"
-fi
-if [ "$(stat -c %u "${bootstrap_cache}")" != "${target_uid}" ]; then
-  chown -R "${target_uid}:${target_uid}" "${bootstrap_cache}"
-fi
-
 echo "--- :rust: Running ${CI_JOB_NAME}"
 t_run0=$(date +%s)
 
@@ -130,7 +122,6 @@ if [ -n "${SCCACHE_BUCKET:-}" ]; then
   extra_args+=(--env SCCACHE_BUCKET --env SCCACHE_REGION --env AWS_REGION --env SCCACHE_S3_NO_CREDENTIALS=1)
 else
   mkdir -p /cache/sccache
-  [ "$(stat -c %u /cache/sccache)" = "${target_uid}" ] || chown -R "${target_uid}:${target_uid}" /cache/sccache
   extra_args+=(--env SCCACHE_DIR=/sccache --volume /cache/sccache:/sccache)
 fi
 
@@ -156,6 +147,27 @@ if docker network inspect rust-ipv6 >/dev/null 2>&1; then
   extra_args+=(--network rust-ipv6)
 fi
 
+# Run container with LOCAL_USER_ID=1000 so permission-denied tests match GHA.
+# Fix ownership inside the container before src/ci/run.sh drops to `user`.
+container_cmd='
+set -e
+u="${LOCAL_USER_ID:-1000}"
+if id -u user >/dev/null 2>&1; then
+  u="$(id -u user)"
+fi
+chown "${u}:${u}" /checkout/obj /checkout/obj/tmp /checkout/obj/cores /checkout/obj/github-summary.md /tmp/toolstate
+[ -d /checkout/obj/build ] && chown -R "${u}:${u}" /checkout/obj/build
+for d in /cargo /bootstrap-cache /sccache; do
+  if [ -d "${d}" ]; then
+    chown "${u}:${u}" "${d}"
+    find "${d}" -maxdepth 2 ! -user "${u}" -exec chown -R "${u}:${u}" {} + 2>/dev/null || chown -R "${u}:${u}" "${d}"
+  fi
+done
+df -h /checkout/obj /bootstrap-cache /cargo 2>/dev/null || true
+export RUST_CONFIGURE_ARGS="${RUST_CONFIGURE_ARGS:-} --set build.bootstrap-cache-path=/bootstrap-cache"
+exec /checkout/src/ci/run.sh
+'
+
 docker run \
   --workdir /checkout/obj \
   --env SRC=/checkout \
@@ -171,7 +183,7 @@ docker run \
   --env OBJDIR_ON_HOST="${objdir}" \
   --env CODEGEN_BACKENDS \
   --env LLVM_VERSION \
-  --env "LOCAL_USER_ID=${target_uid}" \
+  --env LOCAL_USER_ID=1000 \
   --privileged \
   --volume "${root_dir}:/checkout:ro" \
   --volume "${objdir}:/checkout/obj" \
@@ -182,7 +194,7 @@ docker run \
   --init \
   --rm \
   rust-ci \
-  /bin/bash -c 'export RUST_CONFIGURE_ARGS="${RUST_CONFIGURE_ARGS:-} --set build.bootstrap-cache-path=/bootstrap-cache"; exec /checkout/src/ci/run.sh'
+  /bin/bash -c "${container_cmd}"
 
 t_run1=$(date +%s)
 
