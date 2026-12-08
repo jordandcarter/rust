@@ -8,104 +8,325 @@ env:
   SCCACHE_REGION: us-west-1
   CACHE_DOMAIN: ci-caches.rust-lang.org
 
+x-cache-amd64: &cache-amd64
+  name: rust-ci-amd64-v1
+  size: 64g
+  paths:
+    - /cache
+
+x-cache-arm64: &cache-arm64
+  name: rust-ci-arm64-v1
+  size: 64g
+  paths:
+    - /cache
+
 steps:
-  - label: ":rust: test-pr-check-1"
-    key: test-pr-check-1
+  # ---------------------------------------------------------------------------
+  # 1. test-pr-check-1 (split into 3 parallel right-sized jobs)
+  # ---------------------------------------------------------------------------
+  - label: ":rust: test-pr-check-1 (host & reuse)"
+    key: test-pr-check-1-host
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-xl
+      queue: linux-large
+    cache: *cache-amd64
     env:
-      CI_JOB_NAME: test-pr-check-1
+      CI_JOB_NAME: test-pr-check-1-host
+      IMAGE: test-pr-check-1
+      CUSTOM_SCRIPT: >-
+        python3 ../x.py check bootstrap bump-stage0 compiletest coverage-dump
+        linkchecker run-make-support rustdoc-gui-test tidy &&
+        /scripts/check-default-config-profiles.sh &&
+        python3 ../x.py build src/tools/build-manifest &&
+        /scripts/validate-toolstate.sh &&
+        reuse --include-submodules lint &&
+        python3 ../x.py test collect-license-metadata
 
-  - label: ":rust: test-pr-check-2"
-    key: test-pr-check-2
+  - label: ":rust: test-pr-check-1 (i686-windows-gnu)"
+    key: test-pr-check-1-win-gnu
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-xl
+      queue: linux-medium
+    cache: *cache-amd64
     env:
-      CI_JOB_NAME: test-pr-check-2
+      CI_JOB_NAME: test-pr-check-1-win-gnu
+      IMAGE: test-pr-check-1
+      CUSTOM_SCRIPT: >-
+        python3 ../x.py check --target=i686-pc-windows-gnu --host=i686-pc-windows-gnu
 
+  - label: ":rust: test-pr-check-1 (tier-1 std)"
+    key: test-pr-check-1-tier1-std
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-medium
+    cache: *cache-amd64
+    env:
+      CI_JOB_NAME: test-pr-check-1-tier1-std
+      IMAGE: test-pr-check-1
+      CUSTOM_SCRIPT: >-
+        python3 ../x.py check --set build.optimized-compiler-builtins=false
+        core alloc std
+        --target=aarch64-unknown-linux-gnu,i686-pc-windows-msvc,i686-unknown-linux-gnu,x86_64-apple-darwin,x86_64-pc-windows-gnu,x86_64-pc-windows-msvc
+
+  # ---------------------------------------------------------------------------
+  # 2. test-pr-check-2 (split into 2 parallel right-sized jobs)
+  # ---------------------------------------------------------------------------
+  - label: ":rust: test-pr-check-2 (check & clippy)"
+    key: test-pr-check-2-check-clippy
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-large
+    cache: *cache-amd64
+    env:
+      CI_JOB_NAME: test-pr-check-2-check-clippy
+      IMAGE: test-pr-check-2
+      CUSTOM_SCRIPT: >-
+        python3 ../x.py check &&
+        python3 ../x.py clippy ci --stage 2
+
+  - label: ":rust: test-pr-check-2 (stage1 tests & docs)"
+    key: test-pr-check-2-test-doc
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-large
+    cache: *cache-amd64
+    env:
+      CI_JOB_NAME: test-pr-check-2-test-doc
+      IMAGE: test-pr-check-2
+      CUSTOM_SCRIPT: >-
+        python3 ../x.py test --stage 1 core alloc std test proc_macro &&
+        python3 ../x.py test --stage 1 tests/codegen-llvm --target wasm32-wasip3 &&
+        python3 ../x.py test --stage 1 src/tools/compiletest &&
+        python3 ../x.py doc bootstrap --stage 1 &&
+        RUSTDOCFLAGS="--document-private-items --document-hidden-items" python3 ../x.py doc compiler --stage 1 &&
+        RUSTDOCFLAGS="--document-private-items --document-hidden-items" python3 ../x.py doc library --stage 1 &&
+        mkdir -p /checkout/obj/staging/doc &&
+        cp -r build/x86_64-unknown-linux-gnu/doc /checkout/obj/staging &&
+        RUSTDOCFLAGS="--document-private-items --document-hidden-items" python3 ../x.py doc library/test --stage 1 &&
+        BOOTSTRAP_TRACING=1 python3 ../x.py --help
+
+  # ---------------------------------------------------------------------------
+  # 3. test-tidy (right-sized to 4c)
+  # ---------------------------------------------------------------------------
   - label: ":rust: test-tidy"
     key: test-tidy
     command: ".buildkite/scripts/run-ci-job.sh"
     soft_fail: true
     agents:
-      queue: linux-large
+      queue: linux-medium
+    cache: *cache-amd64
     env:
       CI_JOB_NAME: test-tidy
       SKIP_SUBMODULES: src/gcc
 
+  # ---------------------------------------------------------------------------
+  # 4. test-x86_64-gnu-llvm-22
+  # ---------------------------------------------------------------------------
   - label: ":rust: test-x86_64-gnu-llvm-22"
     key: test-x86_64-gnu-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
       queue: linux-xl
+    cache: *cache-amd64
     env:
       CI_JOB_NAME: test-x86_64-gnu-llvm-22
       ENABLE_GCC_CODEGEN: "1"
       DOCKER_SCRIPT: x86_64-gnu-llvm.sh
 
-  - label: ":rust: test-aarch64-gnu-llvm-22-1"
-    key: test-aarch64-gnu-llvm-22-1
+  # ---------------------------------------------------------------------------
+  # 5 & 6. test-aarch64-gnu-llvm-22-1 & -2 (build stage2 ONCE -> 4-way fan-out)
+  # ---------------------------------------------------------------------------
+  - label: ":arm: build-aarch64-gnu-llvm-22 (stage 2)"
+    key: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-xxl
+      queue: linux-arm64-xl
+    cache: *cache-arm64
     env:
-      CI_JOB_NAME: test-aarch64-gnu-llvm-22-1
+      CI_JOB_NAME: build-aarch64-llvm-22
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
-      DOCKER_SCRIPT: stage_2_test_set1.sh
+      SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+      CUSTOM_SCRIPT: >-
+        ../x.py build --stage 2 compiler library rustdoc
 
-  - label: ":rust: test-aarch64-gnu-llvm-22-2"
-    key: test-aarch64-gnu-llvm-22-2
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: tests)"
+    key: test-aarch64-llvm-22-set1-tests
+    depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-xxl
+      queue: linux-arm64-xl
+    cache: *cache-arm64
     env:
-      CI_JOB_NAME: test-aarch64-gnu-llvm-22-2
+      CI_JOB_NAME: test-aarch64-llvm-22-set1-tests
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
-      DOCKER_SCRIPT: stage_2_test_set2.sh
+      RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+      CUSTOM_SCRIPT: >-
+        ../x.py --stage 2
+        --keep-stage 0 --keep-stage 1 --keep-stage 2
+        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
+        test --skip tidy --skip compiler --skip src --skip library --skip tidyselftest
 
-  - label: ":rust: test-x86_64-gnu-tools"
-    key: test-x86_64-gnu-tools
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: library)"
+    key: test-aarch64-llvm-22-set1-lib
+    depends_on: build-aarch64-llvm-22
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-arm64-large
+    cache: *cache-arm64
+    env:
+      CI_JOB_NAME: test-aarch64-llvm-22-set1-lib
+      IMAGE: test-aarch64-gnu-llvm-22
+      LLVM_VERSION: "22"
+      RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+      CUSTOM_SCRIPT: >-
+        ../x.py --stage 2
+        --keep-stage 0 --keep-stage 1 --keep-stage 2
+        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
+        test library tidyselftest
+
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: compiler)"
+    key: test-aarch64-llvm-22-set2-compiler
+    depends_on: build-aarch64-llvm-22
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-arm64-large
+    cache: *cache-arm64
+    env:
+      CI_JOB_NAME: test-aarch64-llvm-22-set2-compiler
+      IMAGE: test-aarch64-gnu-llvm-22
+      LLVM_VERSION: "22"
+      RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+      CUSTOM_SCRIPT: >-
+        ../x.py --stage 2
+        --keep-stage 0 --keep-stage 1 --keep-stage 2
+        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
+        test --skip tidy --skip tests --skip library --skip tidyselftest --skip src
+
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: src)"
+    key: test-aarch64-llvm-22-set2-src
+    depends_on: build-aarch64-llvm-22
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-arm64-large
+    cache: *cache-arm64
+    env:
+      CI_JOB_NAME: test-aarch64-llvm-22-set2-src
+      IMAGE: test-aarch64-gnu-llvm-22
+      LLVM_VERSION: "22"
+      RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+      CUSTOM_SCRIPT: >-
+        ../x.py --stage 2
+        --keep-stage 0 --keep-stage 1 --keep-stage 2
+        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
+        test --skip tidy --skip tests --skip library --skip tidyselftest --skip compiler
+
+  # ---------------------------------------------------------------------------
+  # 7. test-x86_64-gnu-tools (build once -> fan-out books/tools + 4c rustdoc-gui)
+  # ---------------------------------------------------------------------------
+  - label: ":rust: build-x86_64-gnu-tools (stage 2)"
+    key: build-x86_64-tools
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
       queue: linux-xl
+    cache: *cache-amd64
     env:
-      CI_JOB_NAME: test-x86_64-gnu-tools
+      CI_JOB_NAME: build-x86_64-tools
+      IMAGE: test-x86_64-gnu-tools
+      SAVE_STAGE_ARTIFACT: x86_64-tools-stage2
+      CUSTOM_SCRIPT: >-
+        python3 ../x.py build --stage 2 compiler rustdoc
 
+  - label: ":rust: test-x86_64-gnu-tools (books, clippy, rustfmt)"
+    key: test-x86_64-tools-suite
+    depends_on: build-x86_64-tools
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-large
+    cache: *cache-amd64
+    env:
+      CI_JOB_NAME: test-x86_64-tools-suite
+      IMAGE: test-x86_64-gnu-tools
+      RESTORE_STAGE_ARTIFACT: x86_64-tools-stage2
+      CUSTOM_SCRIPT: >-
+        KS="--keep-stage 0 --keep-stage 1 --keep-stage 2 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2";
+        set +e;
+        python3 ../x.py test --stage 2 $KS --no-fail-fast
+        src/doc/book src/doc/nomicon src/doc/reference src/doc/rust-by-example
+        src/doc/embedded-book src/doc/edition-guide;
+        set -e;
+        cat /tmp/toolstate/toolstates.json || true;
+        python3 ../x.py test --stage 2 $KS check-tools &&
+        python3 ../x.py test --stage 2 $KS src/tools/clippy &&
+        python3 ../x.py test --stage 2 $KS src/tools/rustfmt &&
+        (python3 ../x.py test tests/ui $KS --test-args tests/ui/lint/unused/unused-result.rs --force-rerun |
+        grep --fixed-strings 'test result: ok. 1 passed; 0 failed; 0 ignored;')
+
+  - label: ":rust: test-x86_64-gnu-tools (rustdoc-gui --jobs 1)"
+    key: test-x86_64-tools-rustdoc-gui
+    depends_on: build-x86_64-tools
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-medium
+    cache: *cache-amd64
+    env:
+      CI_JOB_NAME: test-x86_64-tools-rustdoc-gui
+      IMAGE: test-x86_64-gnu-tools
+      RESTORE_STAGE_ARTIFACT: x86_64-tools-stage2
+      CUSTOM_SCRIPT: >-
+        python3 ../x.py test tests/rustdoc-gui --stage 2
+        --keep-stage 0 --keep-stage 1 --keep-stage 2
+        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
+        --test-args '--jobs 1'
+
+  # ---------------------------------------------------------------------------
+  # 8. test-x86_64-gnu-miri (right-sized to 8c)
+  # ---------------------------------------------------------------------------
   - label: ":rust: test-x86_64-gnu-miri"
     key: test-x86_64-gnu-miri
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-xl
+      queue: linux-large
+    cache: *cache-amd64
     env:
       CI_JOB_NAME: test-x86_64-gnu-miri
 
+  # ---------------------------------------------------------------------------
+  # 9. test-x86_64-gnu-gcc (right-sized to 16c)
+  # ---------------------------------------------------------------------------
   - label: ":rust: test-x86_64-gnu-gcc"
     key: test-x86_64-gnu-gcc
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-xxl
+      queue: linux-xl
+    cache: *cache-amd64
     env:
       CI_JOB_NAME: test-x86_64-gnu-gcc
       CODEGEN_BACKENDS: llvm,gcc
 
+  # ---------------------------------------------------------------------------
+  # 10. test-x86_64-gnu-gcc-core-tests
+  # ---------------------------------------------------------------------------
   - label: ":rust: test-x86_64-gnu-gcc-core-tests"
     key: test-x86_64-gnu-gcc-core-tests
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
       queue: linux-large
+    cache: *cache-amd64
     env:
       CI_JOB_NAME: test-x86_64-gnu-gcc-core-tests
       CODEGEN_BACKENDS: gcc
 
+  # ---------------------------------------------------------------------------
+  # 11. test-x86_64-gnu-next-trait-solver-polonius (right-sized to 16c)
+  # ---------------------------------------------------------------------------
   - label: ":rust: test-x86_64-gnu-next-trait-solver-polonius"
     key: test-x86_64-gnu-next-trait-solver-polonius
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-xxl
+      queue: linux-xl
+    cache: *cache-amd64
     env:
       CI_JOB_NAME: test-x86_64-gnu-next-trait-solver-polonius
       CODEGEN_BACKENDS: llvm

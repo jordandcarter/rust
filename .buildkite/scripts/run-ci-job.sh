@@ -13,14 +13,20 @@ dockerfile="${docker_dir}/${IMAGE}/Dockerfile"
 echo "--- :mag: Host environment"
 echo "Host: $(uname -a)"
 echo "CPUs: $(nproc)"
-free -h || true
-df -h / /gitmirror 2>/dev/null || df -h
+mem_gb="$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo)"
+echo "Memory: ${mem_gb} GB"
+df -h / /gitmirror /cache 2>/dev/null || df -h
 
-echo "--- :git: Checkout submodules"
+echo "--- :git: Checkout submodules (cached)"
 t_sub0=$(date +%s)
 git config --global core.autocrlf false
 git config --global --add safe.directory "${root_dir}"
-src/ci/scripts/checkout-submodules.sh
+git config --global --add safe.directory '*'
+if [ -d /cache ]; then
+  .buildkite/scripts/checkout-submodules-cached.sh
+else
+  src/ci/scripts/checkout-submodules.sh
+fi
 src/ci/scripts/verify-line-endings.sh
 src/ci/scripts/verify-stable-version-number.sh
 t_sub1=$(date +%s)
@@ -34,9 +40,9 @@ cat "${dockerfile}" >> "${hash_key}"
 
 copied_files=/tmp/.docker-copied-files.txt
 rm -f "${copied_files}"
-for i in $(sed -n -e '/^COPY --from=/! s/^COPY \(.*\) .*$/\1/p' "${dockerfile}"); do
-  find "${script_dir}/${i}" -type f >> "${copied_files}"
-done
+while IFS= read -r i; do
+  [ -n "${i}" ] && find "${script_dir}/${i}" -type f >> "${copied_files}"
+done < <(sed -n -e '/^COPY --from=/! s/^COPY \(.*\) .*$/\1/p' "${dockerfile}")
 if [ -s "${copied_files}" ]; then
   LC_ALL=C sort "${copied_files}" | xargs cat >> "${hash_key}"
 fi
@@ -54,12 +60,66 @@ else
 fi
 t_img1=$(date +%s)
 
+# Prepare objdir (use tmpfs on 60GB+ RAM machines for fast I/O)
+objdir="${root_dir}/obj"
+mkdir -p "${objdir}"
+mounted_tmpfs=0
+if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 60 ]; then
+  tmpfs_size="38g"
+  if [ "${mem_gb}" -ge 120 ]; then
+    tmpfs_size="72g"
+  fi
+  echo "Mounting ${tmpfs_size} tmpfs on ${objdir}"
+  if mount -t tmpfs -o "size=${tmpfs_size}" tmpfs "${objdir}"; then
+    mounted_tmpfs=1
+  fi
+fi
+cleanup() {
+  if [ "${mounted_tmpfs}" = "1" ]; then
+    umount "${objdir}" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
+
+mkdir -p "${objdir}/tmp" "${objdir}/cores" /tmp/toolstate
+touch "${objdir}/github-summary.md"
+
+# Prepare cached cargo & bootstrap-cache dirs
+if [ -d /cache ]; then
+  cargo_home="/cache/cargo"
+  bootstrap_cache="/cache/bootstrap-cache"
+else
+  cargo_home="${HOME}/.cargo"
+  bootstrap_cache="${objdir}/bootstrap-cache"
+fi
+mkdir -p "${cargo_home}" "${bootstrap_cache}"
+
+# Restore prebuilt stage artifact if requested
+t_art0=$(date +%s)
+if [ -n "${RESTORE_STAGE_ARTIFACT:-}" ]; then
+  echo "--- :package: Restoring stage artifact ${RESTORE_STAGE_ARTIFACT}"
+  if ! command -v zstd >/dev/null 2>&1; then
+    apt-get update -qq && apt-get install -y -qq zstd >/dev/null
+  fi
+  rm -f "/tmp/${RESTORE_STAGE_ARTIFACT}.tar.zst"
+  buildkite-agent artifact download "${RESTORE_STAGE_ARTIFACT}.tar.zst" /tmp/
+  tar -I 'zstd -T0 -d' -xf "/tmp/${RESTORE_STAGE_ARTIFACT}.tar.zst" -C "${objdir}"
+  rm -f "/tmp/${RESTORE_STAGE_ARTIFACT}.tar.zst"
+fi
+t_art1=$(date +%s)
+
+# Run container as non-root uid 1000 so permission-denied tests behave like GHA
+target_uid=1000
+chown -R "${target_uid}:${target_uid}" "${objdir}" /tmp/toolstate
+if [ "$(stat -c %u "${cargo_home}")" != "${target_uid}" ]; then
+  chown -R "${target_uid}:${target_uid}" "${cargo_home}"
+fi
+if [ "$(stat -c %u "${bootstrap_cache}")" != "${target_uid}" ]; then
+  chown -R "${target_uid}:${target_uid}" "${bootstrap_cache}"
+fi
+
 echo "--- :rust: Running ${CI_JOB_NAME}"
 t_run0=$(date +%s)
-objdir="${root_dir}/obj"
-cargo_home="${HOME}/.cargo"
-mkdir -p "${cargo_home}" "${objdir}/tmp" "${objdir}/cores" /tmp/toolstate
-touch "${objdir}/github-summary.md"
 
 extra_args=()
 if [ -d /gitmirror ]; then
@@ -69,27 +129,23 @@ fi
 if [ -n "${SCCACHE_BUCKET:-}" ]; then
   extra_args+=(--env SCCACHE_BUCKET --env SCCACHE_REGION --env AWS_REGION --env SCCACHE_S3_NO_CREDENTIALS=1)
 else
-  mkdir -p "${HOME}/.cache/sccache"
-  extra_args+=(--env SCCACHE_DIR=/sccache --volume "${HOME}/.cache/sccache:/sccache")
+  mkdir -p /cache/sccache
+  [ "$(stat -c %u /cache/sccache)" = "${target_uid}" ] || chown -R "${target_uid}:${target_uid}" /cache/sccache
+  extra_args+=(--env SCCACHE_DIR=/sccache --volume /cache/sccache:/sccache)
 fi
 
 if [ "${ENABLE_GCC_CODEGEN:-}" = "1" ]; then
   extra_args+=(--env ENABLE_GCC_CODEGEN=1 --env GCC_EXEC_PREFIX=/usr/lib/gcc/)
 fi
 
-if [ -n "${DOCKER_SCRIPT:-}" ]; then
+if [ -n "${CUSTOM_SCRIPT:-}" ]; then
+  extra_args+=(--env "SCRIPT=${CUSTOM_SCRIPT}")
+elif [ -n "${DOCKER_SCRIPT:-}" ]; then
   extra_args+=(--env "SCRIPT=/scripts/${DOCKER_SCRIPT}")
 fi
 
 if [ -n "${CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT:-}" ]; then
   extra_args+=(--env CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT)
-fi
-
-uid="$(id -u)"
-if [ "${uid}" = "0" ]; then
-  extra_args+=(--env NO_CHANGE_USER=1)
-else
-  extra_args+=(--env "LOCAL_USER_ID=${uid}")
 fi
 
 # Enable IPv6 inside the container without restarting dockerd (needed for libstd tests)
@@ -115,16 +171,40 @@ docker run \
   --env OBJDIR_ON_HOST="${objdir}" \
   --env CODEGEN_BACKENDS \
   --env LLVM_VERSION \
+  --env "LOCAL_USER_ID=${target_uid}" \
   --privileged \
   --volume "${root_dir}:/checkout:ro" \
   --volume "${objdir}:/checkout/obj" \
   --volume "${cargo_home}:/cargo" \
+  --volume "${bootstrap_cache}:/bootstrap-cache" \
   --volume "/tmp/toolstate:/tmp/toolstate" \
   "${extra_args[@]}" \
   --init \
   --rm \
   rust-ci \
-  /checkout/src/ci/run.sh
+  /bin/bash -c 'export RUST_CONFIGURE_ARGS="${RUST_CONFIGURE_ARGS:-} --set build.bootstrap-cache-path=/bootstrap-cache"; exec /checkout/src/ci/run.sh'
 
 t_run1=$(date +%s)
-echo "TIMING_SUMMARY job=${CI_JOB_NAME} cpus=$(nproc) submodules=$((t_sub1 - t_sub0))s docker=$((t_img1 - t_img0))s build=$((t_run1 - t_run0))s total=$((t_run1 - t_start))s"
+
+# Save prebuilt stage artifact for downstream fan-out shards if requested
+t_save0=$(date +%s)
+if [ -n "${SAVE_STAGE_ARTIFACT:-}" ]; then
+  echo "--- :package: Packing and uploading stage artifact ${SAVE_STAGE_ARTIFACT}"
+  if ! command -v zstd >/dev/null 2>&1; then
+    apt-get update -qq && apt-get install -y -qq zstd >/dev/null
+  fi
+  du -sh "${objdir}/build" || true
+  tar -I 'zstd -T0 -1' \
+    --exclude='build/cache' \
+    --exclude='*/incremental' \
+    --exclude='*/doc' \
+    --exclude='*/test' \
+    -cf "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst" \
+    -C "${objdir}" build
+  ls -lh "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"
+  (cd /tmp && buildkite-agent artifact upload "${SAVE_STAGE_ARTIFACT}.tar.zst")
+  rm -f "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"
+fi
+t_save1=$(date +%s)
+
+echo "TIMING_SUMMARY job=${CI_JOB_NAME} cpus=$(nproc) submodules=$((t_sub1 - t_sub0))s docker=$((t_img1 - t_img0))s restore=$((t_art1 - t_art0))s build=$((t_run1 - t_run0))s save=$((t_save1 - t_save0))s total=$((t_save1 - t_start))s"
