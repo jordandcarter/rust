@@ -60,29 +60,8 @@ else
 fi
 t_img1=$(date +%s)
 
-# Prepare objdir outside the checkout tree (use tmpfs on 60GB+ RAM machines)
-objdir="/tmp/rust-obj"
-rm -rf "${objdir}"
-mkdir -p "${objdir}"
-mounted_tmpfs=0
-if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 60 ]; then
-  tmpfs_size="38g"
-  if [ "${mem_gb}" -ge 120 ]; then
-    tmpfs_size="72g"
-  fi
-  echo "Mounting ${tmpfs_size} tmpfs on ${objdir}"
-  if mount -t tmpfs -o "size=${tmpfs_size},mode=0755" tmpfs "${objdir}"; then
-    mounted_tmpfs=1
-  fi
-fi
-cleanup() {
-  if [ "${mounted_tmpfs}" = "1" ]; then
-    umount "${objdir}" 2>/dev/null || true
-  fi
-  rm -rf "${objdir}" 2>/dev/null || true
-}
-trap cleanup EXIT
-
+# Mountpoint /checkout/obj must exist inside the read-only /checkout bind mount
+objdir="${root_dir}/obj"
 mkdir -p "${objdir}/tmp" "${objdir}/cores" /tmp/toolstate
 touch "${objdir}/github-summary.md"
 
@@ -114,6 +93,18 @@ echo "--- :rust: Running ${CI_JOB_NAME}"
 t_run0=$(date +%s)
 
 extra_args=()
+# Use native Docker tmpfs on 60GB+ machines when objdir does not cross host/container for stage artifacts
+if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 60 ] && [ -z "${SAVE_STAGE_ARTIFACT:-}" ] && [ -z "${RESTORE_STAGE_ARTIFACT:-}" ]; then
+  tmpfs_size="38g"
+  if [ "${mem_gb}" -ge 120 ]; then
+    tmpfs_size="72g"
+  fi
+  echo "Using Docker tmpfs (${tmpfs_size}) for /checkout/obj"
+  extra_args+=(--tmpfs "/checkout/obj:rw,exec,size=${tmpfs_size},uid=1000,gid=1000")
+else
+  extra_args+=(--volume "${objdir}:/checkout/obj")
+fi
+
 if [ -d /gitmirror ]; then
   extra_args+=(--volume /gitmirror:/gitmirror:ro)
 fi
@@ -149,12 +140,15 @@ fi
 
 # Run container with LOCAL_USER_ID=1000 so permission-denied tests match GHA.
 # Fix ownership inside the container before src/ci/run.sh drops to `user`.
+# shellcheck disable=SC2016
 container_cmd='
 set -e
 u="${LOCAL_USER_ID:-1000}"
 if id -u user >/dev/null 2>&1; then
   u="$(id -u user)"
 fi
+mkdir -p /checkout/obj/tmp /checkout/obj/cores
+touch /checkout/obj/github-summary.md
 chown "${u}:${u}" /checkout/obj /checkout/obj/tmp /checkout/obj/cores /checkout/obj/github-summary.md /tmp/toolstate
 [ -d /checkout/obj/build ] && chown -R "${u}:${u}" /checkout/obj/build
 for d in /cargo /bootstrap-cache /sccache; do
@@ -186,7 +180,6 @@ docker run \
   --env LOCAL_USER_ID=1000 \
   --privileged \
   --volume "${root_dir}:/checkout:ro" \
-  --volume "${objdir}:/checkout/obj" \
   --volume "${cargo_home}:/cargo" \
   --volume "${bootstrap_cache}:/bootstrap-cache" \
   --volume "/tmp/toolstate:/tmp/toolstate" \
