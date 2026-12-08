@@ -203,7 +203,6 @@ if [ -n "${SAVE_STAGE_ARTIFACT:-}" ]; then
     --exclude='build/cache' \
     --exclude='*/incremental' \
     --exclude='*/doc' \
-    --exclude='*/test' \
     -cf "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst" \
     -C "${objdir}" build
   ls -lh "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"

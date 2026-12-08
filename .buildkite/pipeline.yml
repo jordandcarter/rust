@@ -150,15 +150,15 @@ steps:
       CUSTOM_SCRIPT: >-
         ../x.py build --stage 2 compiler library rustdoc
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: tests)"
-    key: test-aarch64-llvm-22-set1-tests
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui)"
+    key: test-aarch64-llvm-22-set1-ui
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
       queue: linux-arm64-xl
     cache: *cache-arm64
     env:
-      CI_JOB_NAME: test-aarch64-llvm-22-set1-tests
+      CI_JOB_NAME: test-aarch64-llvm-22-set1-ui
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
       RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
@@ -166,7 +166,25 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1 --keep-stage 2
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test --skip tidy --skip compiler --skip src --skip library --skip tidyselftest
+        test tests/ui
+
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: other tests)"
+    key: test-aarch64-llvm-22-set1-other
+    depends_on: build-aarch64-llvm-22
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-arm64-xl
+    cache: *cache-arm64
+    env:
+      CI_JOB_NAME: test-aarch64-llvm-22-set1-other
+      IMAGE: test-aarch64-gnu-llvm-22
+      LLVM_VERSION: "22"
+      RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+      CUSTOM_SCRIPT: >-
+        ../x.py --stage 2
+        --keep-stage 0 --keep-stage 1 --keep-stage 2
+        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
+        test --skip tidy --skip compiler --skip src --skip library --skip tidyselftest --skip tests/ui
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set1: library)"
     key: test-aarch64-llvm-22-set1-lib
@@ -250,17 +268,16 @@ steps:
       IMAGE: test-x86_64-gnu-tools
       RESTORE_STAGE_ARTIFACT: x86_64-tools-stage2
       CUSTOM_SCRIPT: >-
-        KS="--keep-stage 0 --keep-stage 1 --keep-stage 2 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2";
         set +e;
-        python3 ../x.py test --stage 2 $KS --no-fail-fast
+        python3 ../x.py test --stage 2 --keep-stage 0 --keep-stage 1 --keep-stage 2 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 --no-fail-fast
         src/doc/book src/doc/nomicon src/doc/reference src/doc/rust-by-example
         src/doc/embedded-book src/doc/edition-guide;
         set -e;
         cat /tmp/toolstate/toolstates.json || true;
-        python3 ../x.py test --stage 2 $KS check-tools &&
-        python3 ../x.py test --stage 2 $KS src/tools/clippy &&
-        python3 ../x.py test --stage 2 $KS src/tools/rustfmt &&
-        (python3 ../x.py test tests/ui $KS --test-args tests/ui/lint/unused/unused-result.rs --force-rerun |
+        python3 ../x.py test --stage 2 --keep-stage 0 --keep-stage 1 --keep-stage 2 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 check-tools &&
+        python3 ../x.py test --stage 2 --keep-stage 0 --keep-stage 1 --keep-stage 2 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 src/tools/clippy &&
+        python3 ../x.py test --stage 2 --keep-stage 0 --keep-stage 1 --keep-stage 2 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 src/tools/rustfmt &&
+        (python3 ../x.py test tests/ui --keep-stage 0 --keep-stage 1 --keep-stage 2 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 --test-args tests/ui/lint/unused/unused-result.rs --force-rerun |
         grep --fixed-strings 'test result: ok. 1 passed; 0 failed; 0 ignored;')
 
   - label: ":rust: test-x86_64-gnu-tools (rustdoc-gui --jobs 1)"
