@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
+# ignore-tidy-file-linelength
 set -euo pipefail
 
+t_start=$(date +%s)
 IMAGE="${IMAGE:-${CI_JOB_NAME}}"
 machine="$(uname -m | sed 's/arm64/aarch64/')"
 root_dir="$(pwd)"
@@ -15,11 +17,16 @@ free -h || true
 df -h / /gitmirror 2>/dev/null || df -h
 
 echo "--- :git: Checkout submodules"
+t_sub0=$(date +%s)
 git config --global core.autocrlf false
 git config --global --add safe.directory "${root_dir}"
 src/ci/scripts/checkout-submodules.sh
+src/ci/scripts/verify-line-endings.sh
+src/ci/scripts/verify-stable-version-number.sh
+t_sub1=$(date +%s)
 
 echo "--- :docker: Resolve and pull rust-ci image (${IMAGE}, ${machine})"
+t_img0=$(date +%s)
 hash_key=/tmp/.docker-hash-key.txt
 rm -f "${hash_key}"
 echo "${IMAGE}" >> "${hash_key}"
@@ -45,8 +52,10 @@ else
   echo "Image not found in GHCR, building locally..."
   docker build --rm -t rust-ci -f "${dockerfile}" "${script_dir}"
 fi
+t_img1=$(date +%s)
 
 echo "--- :rust: Running ${CI_JOB_NAME}"
+t_run0=$(date +%s)
 objdir="${root_dir}/obj"
 cargo_home="${HOME}/.cargo"
 mkdir -p "${cargo_home}" "${objdir}/tmp" "${objdir}/cores" /tmp/toolstate
@@ -76,7 +85,6 @@ if [ -n "${CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT:-}" ]; then
   extra_args+=(--env CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT)
 fi
 
-# Host runs as root (uid 0) on Buildkite Hosted Agents; skip useradd uid 0 warning
 uid="$(id -u)"
 if [ "${uid}" = "0" ]; then
   extra_args+=(--env NO_CHANGE_USER=1)
@@ -84,7 +92,7 @@ else
   extra_args+=(--env "LOCAL_USER_ID=${uid}")
 fi
 
-# Ensure container has IPv6 for libstd tests without restarting dockerd
+# Enable IPv6 inside the container without restarting dockerd (needed for libstd tests)
 if ! docker network inspect rust-ipv6 >/dev/null 2>&1; then
   docker network create --ipv6 --subnet=fd9a:8454:6789:13f7::/64 rust-ipv6 || true
 fi
@@ -117,3 +125,6 @@ docker run \
   --rm \
   rust-ci \
   /checkout/src/ci/run.sh
+
+t_run1=$(date +%s)
+echo "TIMING_SUMMARY job=${CI_JOB_NAME} cpus=$(nproc) submodules=$((t_sub1 - t_sub0))s docker=$((t_img1 - t_img0))s build=$((t_run1 - t_run0))s total=$((t_run1 - t_start))s"

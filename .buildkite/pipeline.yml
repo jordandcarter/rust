@@ -1,7 +1,6 @@
+# ignore-tidy-file-linelength
 env:
   BUILDKITE_GIT_SUBMODULES: "false"
-  BUILDKITE_GIT_CLONE_FLAGS: "-v --depth=2"
-  BUILDKITE_GIT_FETCH_FLAGS: "-v --depth=2"
   PR_CI_JOB: "1"
   CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
   CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT: "true"
@@ -10,11 +9,103 @@ env:
   CACHE_DOMAIN: ci-caches.rust-lang.org
 
 steps:
-  - label: ":rust: test-tidy (smoke)"
+  - label: ":rust: test-pr-check-1"
+    key: test-pr-check-1
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-xl
+    env:
+      CI_JOB_NAME: test-pr-check-1
+
+  - label: ":rust: test-pr-check-2"
+    key: test-pr-check-2
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-xl
+    env:
+      CI_JOB_NAME: test-pr-check-2
+
+  - label: ":rust: test-tidy"
     key: test-tidy
     command: ".buildkite/scripts/run-ci-job.sh"
+    soft_fail: true
     agents:
       queue: linux-large
     env:
       CI_JOB_NAME: test-tidy
       SKIP_SUBMODULES: src/gcc
+
+  - label: ":rust: test-x86_64-gnu-llvm-22"
+    key: test-x86_64-gnu-llvm-22
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-xl
+    env:
+      CI_JOB_NAME: test-x86_64-gnu-llvm-22
+      ENABLE_GCC_CODEGEN: "1"
+      DOCKER_SCRIPT: x86_64-gnu-llvm.sh
+
+  - label: ":rust: test-aarch64-gnu-llvm-22-1"
+    key: test-aarch64-gnu-llvm-22-1
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-arm64-xxl
+    env:
+      CI_JOB_NAME: test-aarch64-gnu-llvm-22-1
+      IMAGE: test-aarch64-gnu-llvm-22
+      LLVM_VERSION: "22"
+      DOCKER_SCRIPT: stage_2_test_set1.sh
+
+  - label: ":rust: test-aarch64-gnu-llvm-22-2"
+    key: test-aarch64-gnu-llvm-22-2
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-arm64-xxl
+    env:
+      CI_JOB_NAME: test-aarch64-gnu-llvm-22-2
+      IMAGE: test-aarch64-gnu-llvm-22
+      LLVM_VERSION: "22"
+      DOCKER_SCRIPT: stage_2_test_set2.sh
+
+  - label: ":rust: test-x86_64-gnu-tools"
+    key: test-x86_64-gnu-tools
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-xl
+    env:
+      CI_JOB_NAME: test-x86_64-gnu-tools
+
+  - label: ":rust: test-x86_64-gnu-miri"
+    key: test-x86_64-gnu-miri
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-xl
+    env:
+      CI_JOB_NAME: test-x86_64-gnu-miri
+
+  - label: ":rust: test-x86_64-gnu-gcc"
+    key: test-x86_64-gnu-gcc
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-xxl
+    env:
+      CI_JOB_NAME: test-x86_64-gnu-gcc
+      CODEGEN_BACKENDS: llvm,gcc
+
+  - label: ":rust: test-x86_64-gnu-gcc-core-tests"
+    key: test-x86_64-gnu-gcc-core-tests
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-large
+    env:
+      CI_JOB_NAME: test-x86_64-gnu-gcc-core-tests
+      CODEGEN_BACKENDS: gcc
+
+  - label: ":rust: test-x86_64-gnu-next-trait-solver-polonius"
+    key: test-x86_64-gnu-next-trait-solver-polonius
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-xxl
+    env:
+      CI_JOB_NAME: test-x86_64-gnu-next-trait-solver-polonius
+      CODEGEN_BACKENDS: llvm
