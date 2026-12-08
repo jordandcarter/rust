@@ -12,11 +12,7 @@ echo "--- :mag: Host environment"
 echo "Host: $(uname -a)"
 echo "CPUs: $(nproc)"
 free -h || true
-df -h || true
-ls -la /.dockerenv 2>/dev/null || echo "Not inside /.dockerenv"
-docker --version || true
-docker info 2>/dev/null | grep -E "Storage Driver|Docker Root Dir|Server Version|Operating System" || true
-ls -la /cache 2>/dev/null || echo "No /cache mount"
+df -h / /gitmirror 2>/dev/null || df -h
 
 echo "--- :git: Checkout submodules"
 git config --global core.autocrlf false
@@ -57,6 +53,10 @@ mkdir -p "${cargo_home}" "${objdir}/tmp" "${objdir}/cores" /tmp/toolstate
 touch "${objdir}/github-summary.md"
 
 extra_args=()
+if [ -d /gitmirror ]; then
+  extra_args+=(--volume /gitmirror:/gitmirror:ro)
+fi
+
 if [ -n "${SCCACHE_BUCKET:-}" ]; then
   extra_args+=(--env SCCACHE_BUCKET --env SCCACHE_REGION --env AWS_REGION --env SCCACHE_S3_NO_CREDENTIALS=1)
 else
@@ -76,6 +76,22 @@ if [ -n "${CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT:-}" ]; then
   extra_args+=(--env CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT)
 fi
 
+# Host runs as root (uid 0) on Buildkite Hosted Agents; skip useradd uid 0 warning
+uid="$(id -u)"
+if [ "${uid}" = "0" ]; then
+  extra_args+=(--env NO_CHANGE_USER=1)
+else
+  extra_args+=(--env "LOCAL_USER_ID=${uid}")
+fi
+
+# Ensure container has IPv6 for libstd tests without restarting dockerd
+if ! docker network inspect rust-ipv6 >/dev/null 2>&1; then
+  docker network create --ipv6 --subnet=fd9a:8454:6789:13f7::/64 rust-ipv6 || true
+fi
+if docker network inspect rust-ipv6 >/dev/null 2>&1; then
+  extra_args+=(--network rust-ipv6)
+fi
+
 docker run \
   --workdir /checkout/obj \
   --env SRC=/checkout \
@@ -91,7 +107,6 @@ docker run \
   --env OBJDIR_ON_HOST="${objdir}" \
   --env CODEGEN_BACKENDS \
   --env LLVM_VERSION \
-  --env LOCAL_USER_ID="$(id -u)" \
   --privileged \
   --volume "${root_dir}:/checkout:ro" \
   --volume "${objdir}:/checkout/obj" \
