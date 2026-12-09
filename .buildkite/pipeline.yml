@@ -153,19 +153,17 @@ steps:
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
       queue: linux-arm64-xl
-    cache: *cache-arm64-build
+    cache: *cache-arm64
     env:
       CI_JOB_NAME: build-aarch64-llvm-22
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
-      SCCACHE_BUCKET: ""
-      SCCACHE_CACHE_SIZE: "40G"
       SKIP_SUBMODULES: src/gcc
       SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
         ../x.py build --stage 2 compiler library
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui & cranelift)"
     key: test-aarch64-llvm-22-set1-ui
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -182,7 +180,7 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test tests/ui
+        test tests/ui compiler/rustc_codegen_cranelift
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set1: compiletest & rustdoc)"
     key: test-aarch64-llvm-22-set1-other
@@ -266,7 +264,7 @@ steps:
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
         test compiler --skip compiler/rustc_codegen_cranelift
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer & cranelift)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer)"
     key: test-aarch64-llvm-22-set2-ra
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -283,14 +281,14 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test src/tools/rust-analyzer compiler/rustc_codegen_cranelift
+        test src/tools/rust-analyzer
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set2: docs & linkcheck)"
     key: test-aarch64-llvm-22-set2-docs
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-large
+      queue: linux-arm64-medium
     cache: *cache-arm64
     env:
       CI_JOB_NAME: test-aarch64-llvm-22-set2-docs
