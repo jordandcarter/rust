@@ -228,7 +228,7 @@ steps:
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
         test tests/run-make-cargo
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: library, float-parse & stdarch)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: library & float-parse)"
     key: test-aarch64-llvm-22-set1-lib
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -245,14 +245,14 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test library src/tools/test-float-parse stdarch-gen-check
+        test library src/tools/test-float-parse
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set2: compiler)"
     key: test-aarch64-llvm-22-set2-compiler
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-xl
+      queue: linux-arm64-large
     cache: *cache-arm64
     env:
       CI_JOB_NAME: test-aarch64-llvm-22-set2-compiler
@@ -266,7 +266,7 @@ steps:
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
         test compiler --skip compiler/rustc_codegen_cranelift
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer & stdarch)"
     key: test-aarch64-llvm-22-set2-ra
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -283,7 +283,7 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test src/tools/rust-analyzer
+        test src/tools/rust-analyzer stdarch-gen-check
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set2: docs & linkcheck)"
     key: test-aarch64-llvm-22-set2-docs
