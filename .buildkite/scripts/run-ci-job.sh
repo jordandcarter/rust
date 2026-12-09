@@ -84,7 +84,7 @@ if [ -n "${RESTORE_STAGE_ARTIFACT:-}" ]; then
   fi
   rm -f "/tmp/${RESTORE_STAGE_ARTIFACT}.tar.zst"
   buildkite-agent artifact download "${RESTORE_STAGE_ARTIFACT}.tar.zst" /tmp/
-  tar -I 'zstd -T0 -d' -xf "/tmp/${RESTORE_STAGE_ARTIFACT}.tar.zst" -C "${objdir}"
+  tar -m -I 'zstd -T0 -d' -xf "/tmp/${RESTORE_STAGE_ARTIFACT}.tar.zst" -C "${objdir}"
   rm -f "/tmp/${RESTORE_STAGE_ARTIFACT}.tar.zst"
 fi
 t_art1=$(date +%s)

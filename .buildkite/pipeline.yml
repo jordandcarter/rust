@@ -136,7 +136,7 @@ steps:
     key: test-x86_64-gnu-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-large
+      queue: linux-medium
     cache: *cache-amd64
     env:
       CI_JOB_NAME: test-x86_64-gnu-llvm-22
@@ -176,7 +176,7 @@ steps:
       CI_JOB_NAME: test-aarch64-llvm-22-set1-ui
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
-      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+      SKIP_SUBMODULES: src/gcc
       RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
         ../x.py --stage 2
@@ -239,7 +239,7 @@ steps:
       CI_JOB_NAME: test-aarch64-llvm-22-set1-lib
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
-      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+      SKIP_SUBMODULES: src/gcc
       RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
         ../x.py --stage 2
@@ -290,7 +290,7 @@ steps:
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-medium
+      queue: linux-arm64-large
     cache: *cache-arm64
     env:
       CI_JOB_NAME: test-aarch64-llvm-22-set2-src
