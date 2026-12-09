@@ -404,7 +404,7 @@ steps:
       RESTORE_STAGE_ARTIFACT: x86_64-tools-stage2
       CUSTOM_SCRIPT: >-
         python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri cargo-miri priroda &&
-        MIRIFLAGS="-O -Zmir-opt-level=4 -Cdebug-assertions=yes" MIRI_SKIP_UI_CHECKS=1 python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri -- tests/{pass,panic} &&
+        MIRIFLAGS="-O -Zmir-opt-level=4 -Cdebug-assertions=yes" MIRI_SKIP_UI_CHECKS=1 python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri -- tests/pass tests/panic &&
         python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri cargo-miri --target aarch64-apple-darwin &&
         python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri cargo-miri --target i686-pc-windows-msvc &&
         python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri --target x86_64-pc-windows-gnu -- tests/pass &&
