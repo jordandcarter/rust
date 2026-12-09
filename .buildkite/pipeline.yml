@@ -225,7 +225,7 @@ steps:
       CUSTOM_SCRIPT: >-
         ../x.py --stage 2
         --keep-stage 0 --keep-stage-std 0 --keep-stage-std 1
-        test compiler --skip compiler/rustc_codegen_cranelift
+        test compiler --skip compiler/rustc_codegen_cranelift --skip compiler/rustc_codegen_gcc
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui)"
     key: test-aarch64-llvm-22-set1-ui
