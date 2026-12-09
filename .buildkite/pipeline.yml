@@ -184,7 +184,7 @@ steps:
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
         test tests/ui stdarch-gen-check tidyselftest
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: compiletest & rustdoc)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: compiletest, rustdoc & float-parse)"
     key: test-aarch64-llvm-22-set1-other
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -207,7 +207,7 @@ steps:
         tests/incremental tests/debuginfo tests/ui-fulldeps
         tests/rustdoc-html tests/coverage-run-rustdoc tests/pretty
         tests/rustdoc-js tests/rustdoc-ui tests/rustdoc-json tests/run-make
-        src/librustdoc src/rustdoc-json-types
+        src/librustdoc src/rustdoc-json-types src/tools/test-float-parse
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set1: run-make-cargo)"
     key: test-aarch64-llvm-22-set1-cargo
@@ -305,7 +305,7 @@ steps:
         test --skip tidy --skip tests --skip library --skip tidyselftest
         --skip compiler --skip src/tools/rust-analyzer
         --skip src/librustdoc --skip src/rustdoc-json-types
-        --skip stdarch-gen-check
+        --skip src/tools/test-float-parse --skip stdarch-gen-check
 
   # ---------------------------------------------------------------------------
   # 7. test-x86_64-gnu-tools (build on 16c -> 2 right-sized 4c shards)
@@ -383,15 +383,14 @@ steps:
       SKIP_SUBMODULES: src/gcc
       RESTORE_STAGE_ARTIFACT: x86_64-tools-stage2
       CUSTOM_SCRIPT: >-
-        KEEP="--keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2";
-        python3 ../x.py $KEEP test --stage 2 miri cargo-miri priroda &&
-        MIRIFLAGS="-O -Zmir-opt-level=4 -Cdebug-assertions=yes" MIRI_SKIP_UI_CHECKS=1 python3 ../x.py $KEEP test --stage 2 miri -- tests/{pass,panic} &&
-        python3 ../x.py $KEEP test --stage 2 miri cargo-miri --target aarch64-apple-darwin &&
-        python3 ../x.py $KEEP test --stage 2 miri cargo-miri --target i686-pc-windows-msvc &&
-        python3 ../x.py $KEEP test --stage 2 miri --target x86_64-pc-windows-gnu -- tests/pass &&
-        python3 ../x.py $KEEP test --stage 2 miri --target i686-unknown-linux-gnu -- tests/pass &&
-        python3 ../x.py $KEEP test --stage 2 miri --target aarch64-unknown-linux-gnu -- tests/pass &&
-        python3 ../x.py $KEEP test --stage 2 miri --target s390x-unknown-linux-gnu -- tests/pass
+        python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri cargo-miri priroda &&
+        MIRIFLAGS="-O -Zmir-opt-level=4 -Cdebug-assertions=yes" MIRI_SKIP_UI_CHECKS=1 python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri -- tests/{pass,panic} &&
+        python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri cargo-miri --target aarch64-apple-darwin &&
+        python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri cargo-miri --target i686-pc-windows-msvc &&
+        python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri --target x86_64-pc-windows-gnu -- tests/pass &&
+        python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri --target i686-unknown-linux-gnu -- tests/pass &&
+        python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri --target aarch64-unknown-linux-gnu -- tests/pass &&
+        python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri --target s390x-unknown-linux-gnu -- tests/pass
 
   # ---------------------------------------------------------------------------
   # 9. test-x86_64-gnu-gcc (8c + 20g tmpfs)

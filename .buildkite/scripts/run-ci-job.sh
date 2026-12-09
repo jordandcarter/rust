@@ -93,8 +93,9 @@ echo "--- :rust: Running ${CI_JOB_NAME}"
 t_run0=$(date +%s)
 
 extra_args=()
-# Use native Docker tmpfs on 60GB+ machines when objdir does not cross host/container for stage artifacts
-if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 28 ] && [ -z "${SAVE_STAGE_ARTIFACT:-}" ] && [ -z "${RESTORE_STAGE_ARTIFACT:-}" ]; then
+stage_in_tmpfs=0
+# Use native Docker tmpfs on 28GB+ machines (including 60GB+ SAVE_STAGE_ARTIFACT builds, which tar to /stage-out before container exit)
+if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 28 ] && [ -z "${RESTORE_STAGE_ARTIFACT:-}" ] && { [ -z "${SAVE_STAGE_ARTIFACT:-}" ] || [ "${mem_gb}" -ge 60 ]; }; then
   tmpfs_size="20g"
   if [ "${mem_gb}" -ge 120 ]; then
     tmpfs_size="72g"
@@ -103,6 +104,12 @@ if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 28 ] && [ -z "${SAVE_STAGE_A
   fi
   echo "Using Docker tmpfs (${tmpfs_size}) for /checkout/obj"
   extra_args+=(--tmpfs "/checkout/obj:rw,exec,size=${tmpfs_size},uid=1000,gid=1000")
+  if [ -n "${SAVE_STAGE_ARTIFACT:-}" ]; then
+    stage_in_tmpfs=1
+    mkdir -p /tmp/stage-out
+    rm -f "/tmp/stage-out/${SAVE_STAGE_ARTIFACT}.tar" "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"
+    extra_args+=(--volume "/tmp/stage-out:/stage-out" --env "SAVE_STAGE_ARTIFACT_IN_CONTAINER=${SAVE_STAGE_ARTIFACT}")
+  fi
 else
   extra_args+=(--volume "${objdir}:/checkout/obj")
   if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 28 ] && [ -n "${RESTORE_STAGE_ARTIFACT:-}" ]; then
@@ -168,7 +175,13 @@ for d in /cargo /bootstrap-cache /sccache; do
 done
 df -h /checkout/obj /bootstrap-cache /cargo 2>/dev/null || true
 export RUST_CONFIGURE_ARGS="${RUST_CONFIGURE_ARGS:-} --set build.bootstrap-cache-path=/bootstrap-cache"
-exec /checkout/src/ci/run.sh
+if [ -n "${SAVE_STAGE_ARTIFACT_IN_CONTAINER:-}" ]; then
+  /checkout/src/ci/run.sh
+  du -sh /checkout/obj/build || true
+  tar --exclude="build/cache" --exclude="*/incremental" --exclude="*/doc"     -cf "/stage-out/${SAVE_STAGE_ARTIFACT_IN_CONTAINER}.tar"     -C /checkout/obj build
+else
+  exec /checkout/src/ci/run.sh
+fi
 '
 
 docker run \
@@ -207,13 +220,17 @@ if [ -n "${SAVE_STAGE_ARTIFACT:-}" ]; then
   if ! command -v zstd >/dev/null 2>&1; then
     apt-get update -qq && apt-get install -y -qq zstd >/dev/null
   fi
-  du -sh "${objdir}/build" || true
-  tar -I 'zstd -T0 -1' \
-    --exclude='build/cache' \
-    --exclude='*/incremental' \
-    --exclude='*/doc' \
-    -cf "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst" \
-    -C "${objdir}" build
+  if [ "${stage_in_tmpfs}" = "1" ]; then
+    zstd -T0 -1 --rm "/tmp/stage-out/${SAVE_STAGE_ARTIFACT}.tar" -o "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"
+  else
+    du -sh "${objdir}/build" || true
+    tar -I 'zstd -T0 -1' \
+      --exclude='build/cache' \
+      --exclude='*/incremental' \
+      --exclude='*/doc' \
+      -cf "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst" \
+      -C "${objdir}" build
+  fi
   ls -lh "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"
   (cd /tmp && buildkite-agent artifact upload "${SAVE_STAGE_ARTIFACT}.tar.zst")
   rm -f "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"
