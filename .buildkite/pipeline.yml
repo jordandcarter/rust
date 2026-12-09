@@ -163,7 +163,7 @@ steps:
       SKIP_SUBMODULES: src/gcc
       SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
-        ../x.py build --stage 2 compiler library rustdoc
+        ../x.py build --stage 2 compiler library
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui & rustdoc-js-std)"
     key: test-aarch64-llvm-22-set1-ui
@@ -184,7 +184,7 @@ steps:
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
         test tests/ui tests/rustdoc-js-std
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: compiletest, cranelift & rustdoc)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: compiletest & rustdoc)"
     key: test-aarch64-llvm-22-set1-other
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -207,7 +207,7 @@ steps:
         tests/incremental tests/debuginfo tests/ui-fulldeps
         tests/rustdoc-html tests/coverage-run-rustdoc tests/pretty
         tests/rustdoc-js tests/rustdoc-ui tests/rustdoc-json tests/run-make
-        compiler/rustc_codegen_cranelift src/librustdoc src/rustdoc-json-types
+        src/librustdoc src/rustdoc-json-types
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set1: run-make-cargo)"
     key: test-aarch64-llvm-22-set1-cargo
@@ -285,7 +285,7 @@ steps:
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
         test src/tools/rust-analyzer
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: src & misc)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: cranelift, src & misc)"
     key: test-aarch64-llvm-22-set2-src
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -299,6 +299,10 @@ steps:
       SKIP_SUBMODULES: src/gcc
       RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
+        ../x.py --stage 2
+        --keep-stage 0 --keep-stage 1
+        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
+        test compiler/rustc_codegen_cranelift &&
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
@@ -412,7 +416,7 @@ steps:
     key: test-x86_64-gnu-next-trait-solver-polonius
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-large
+      queue: linux-medium
     cache: *cache-amd64
     env:
       CI_JOB_NAME: test-x86_64-gnu-next-trait-solver-polonius
