@@ -145,9 +145,6 @@ fi
 if [ -n "${CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT:-}" ]; then
   extra_args+=(--env CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT)
 fi
-if [ -n "${CARGO_UNSTABLE_CHECKSUM_FRESHNESS:-}" ]; then
-  extra_args+=(--env CARGO_UNSTABLE_CHECKSUM_FRESHNESS)
-fi
 
 # Enable IPv6 inside the container without restarting dockerd (needed for libstd tests)
 if ! docker network inspect rust-ipv6 >/dev/null 2>&1; then

@@ -4,7 +4,6 @@ env:
   PR_CI_JOB: "1"
   CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
   CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT: "true"
-  CARGO_UNSTABLE_CHECKSUM_FRESHNESS: "true"
   SCCACHE_BUCKET: rust-lang-ci-sccache2
   SCCACHE_REGION: us-west-1
   CACHE_DOMAIN: ci-caches.rust-lang.org
@@ -164,7 +163,7 @@ steps:
       SKIP_SUBMODULES: src/gcc
       SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
-        ../x.py build --stage 2 compiler library rustdoc
+        ../x.py build --stage 2 compiler library
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui, cranelift & tidy)"
     key: test-aarch64-llvm-22-set1-ui
@@ -343,7 +342,7 @@ steps:
       SKIP_SUBMODULES: src/gcc
       SAVE_STAGE_ARTIFACT: x86_64-tools-stage2
       CUSTOM_SCRIPT: >-
-        python3 ../x.py build --stage 2 compiler library rustdoc
+        python3 ../x.py build --stage 2 compiler library
 
   - label: ":rust: test-x86_64-gnu-tools (books, clippy, rustfmt)"
     key: test-x86_64-tools-suite
