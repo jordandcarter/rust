@@ -94,10 +94,12 @@ t_run0=$(date +%s)
 
 extra_args=()
 # Use native Docker tmpfs on 60GB+ machines when objdir does not cross host/container for stage artifacts
-if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 60 ] && [ -z "${SAVE_STAGE_ARTIFACT:-}" ] && [ -z "${RESTORE_STAGE_ARTIFACT:-}" ]; then
-  tmpfs_size="38g"
+if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 28 ] && [ -z "${SAVE_STAGE_ARTIFACT:-}" ] && [ -z "${RESTORE_STAGE_ARTIFACT:-}" ]; then
+  tmpfs_size="20g"
   if [ "${mem_gb}" -ge 120 ]; then
     tmpfs_size="72g"
+  elif [ "${mem_gb}" -ge 60 ]; then
+    tmpfs_size="38g"
   fi
   echo "Using Docker tmpfs (${tmpfs_size}) for /checkout/obj"
   extra_args+=(--tmpfs "/checkout/obj:rw,exec,size=${tmpfs_size},uid=1000,gid=1000")
