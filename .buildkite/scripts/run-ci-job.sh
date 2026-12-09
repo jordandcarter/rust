@@ -16,6 +16,10 @@ echo "CPUs: $(nproc)"
 mem_gb="$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo)"
 echo "Memory: ${mem_gb} GB"
 df -h / /gitmirror /cache 2>/dev/null || df -h
+if [ -d /cache ]; then
+  tail -3 /cache/.lineage 2>/dev/null || true
+  du -sm /cache/* 2>/dev/null || true
+fi
 
 echo "--- :git: Checkout submodules (cached)"
 t_sub0=$(date +%s)
@@ -29,15 +33,28 @@ else
 fi
 src/ci/scripts/verify-line-endings.sh
 src/ci/scripts/verify-stable-version-number.sh
-# Normalize source file mtimes ONLY for prebuilt stage1/stage2 tool crates
-# (rustdoc, wasm-component-ld, llvm-bitcode-linker) to HEAD commit timestamp,
-# and refresh the git index so read-only /checkout stays clean for download-ci-llvm and sccache.
+# Normalize source file mtimes ONLY for prebuilt bootstrap & stage1/stage2 tool crates
+# (and optionally compiler/library for out-of-band stage2 codegen backend builds) to HEAD
+# commit timestamp, and refresh git indexes so /checkout stays clean for download-ci-llvm and sccache.
 if [ -n "${SAVE_STAGE_ARTIFACT:-}${RESTORE_STAGE_ARTIFACT:-}" ]; then
-  python3 - "${root_dir}" <<'PY'
+  python3 - "${root_dir}" "${NORMALIZE_COMPILER_MTIMES:-0}" <<'PY'
 import os, subprocess, sys
 root = sys.argv[1]
+norm_compiler = sys.argv[2] == "1"
 ts = int(subprocess.check_output(["git", "-C", root, "show", "-s", "--format=%ct", "HEAD"]).strip())
-for rel in ("src/librustdoc", "src/tools/rustdoc", "src/rustdoc-json-types", "src/tools/wasm-component-ld", "src/tools/llvm-bitcode-linker"):
+dirs = [
+    "src/bootstrap",
+    "src/build_helper",
+    "src/shim_utils",
+    "src/librustdoc",
+    "src/tools/rustdoc",
+    "src/rustdoc-json-types",
+    "src/tools/wasm-component-ld",
+    "src/tools/llvm-bitcode-linker",
+]
+if norm_compiler:
+    dirs.extend(["compiler", "library"])
+for rel in dirs:
     top = os.path.join(root, rel)
     if not os.path.isdir(top):
         continue
@@ -51,6 +68,9 @@ for rel in ("src/librustdoc", "src/tools/rustdoc", "src/rustdoc-json-types", "sr
                 pass
 PY
   git -C "${root_dir}" update-index -q --refresh || true
+  if [ "${NORMALIZE_COMPILER_MTIMES:-0}" = "1" ]; then
+    git -C "${root_dir}" submodule foreach -q 'git update-index -q --refresh' || true
+  fi
 fi
 t_sub1=$(date +%s)
 
@@ -166,14 +186,6 @@ if [ -d /gitmirror ]; then
   extra_args+=(--volume /gitmirror:/gitmirror:ro)
 fi
 
-if [ -z "${SCCACHE_BUCKET:-}" ] && [ -n "${SCCACHE_FALLBACK_BUCKET:-}" ]; then
-  _sc_mb="$(du -sm /cache/sccache 2>/dev/null | awk '{print $1}')"
-  if [ "${_sc_mb:-0}" -lt 50 ]; then
-    echo "Local /cache/sccache is cold (${_sc_mb:-0}MB); using SCCACHE_BUCKET=${SCCACHE_FALLBACK_BUCKET}"
-    export SCCACHE_BUCKET="${SCCACHE_FALLBACK_BUCKET}"
-  fi
-fi
-
 if [ -n "${SCCACHE_BUCKET:-}" ]; then
   extra_args+=(--env SCCACHE_BUCKET --env SCCACHE_REGION --env AWS_REGION --env SCCACHE_S3_NO_CREDENTIALS=1)
 else
@@ -221,6 +233,7 @@ if [ -n "${RESTORE_STAGE_ARTIFACTS_IN_CONTAINER:-}" ]; then
   done
 fi
 chown "${u}:${u}" /checkout/obj /checkout/obj/tmp /checkout/obj/cores /checkout/obj/github-summary.md /tmp/toolstate
+[ -d /stage-out ] && chown "${u}:${u}" /stage-out
 [ -d /checkout/obj/build ] && chown -R "${u}:${u}" /checkout/obj/build
 for d in /cargo /bootstrap-cache /sccache; do
   if [ -d "${d}" ]; then
@@ -245,6 +258,32 @@ else
 fi
 '
 
+mid_pid=""
+if [ -n "${MID_STAGE_ARTIFACT:-}" ]; then
+  if ! command -v zstd >/dev/null 2>&1; then
+    apt-get update -qq && apt-get install -y -qq zstd >/dev/null
+  fi
+  mkdir -p /tmp/stage-out
+  rm -f "/tmp/stage-out/${MID_STAGE_ARTIFACT}.tar" "/tmp/stage-out/${MID_STAGE_ARTIFACT}.ready" "/tmp/stage-out/.done" "/tmp/${MID_STAGE_ARTIFACT}.tar.zst"
+  (
+    set -euo pipefail
+    while [ ! -f "/tmp/stage-out/${MID_STAGE_ARTIFACT}.ready" ]; do
+      [ -f /tmp/stage-out/.done ] && exit 0
+      sleep 2
+    done
+    echo "--- :package: Mid-run upload ${MID_STAGE_ARTIFACT}"
+    zstd -T2 -1 --rm "/tmp/stage-out/${MID_STAGE_ARTIFACT}.tar" -o "/tmp/${MID_STAGE_ARTIFACT}.tar.zst"
+    ls -lh "/tmp/${MID_STAGE_ARTIFACT}.tar.zst"
+    (cd /tmp && buildkite-agent artifact upload "${MID_STAGE_ARTIFACT}.tar.zst")
+    rm -f "/tmp/${MID_STAGE_ARTIFACT}.tar.zst" "/tmp/stage-out/${MID_STAGE_ARTIFACT}.ready"
+    if [ -n "${MID_STAGE_PIPELINE:-}" ]; then
+      buildkite-agent pipeline upload "${MID_STAGE_PIPELINE}"
+    fi
+  ) &
+  mid_pid=$!
+fi
+
+docker_rc=0
 docker run \
   --workdir /checkout/obj \
   --env SRC=/checkout \
@@ -270,7 +309,15 @@ docker run \
   --init \
   --rm \
   rust-ci \
-  /bin/bash -c "${container_cmd}"
+  /bin/bash -c "${container_cmd}" || docker_rc=$?
+
+if [ -n "${mid_pid}" ]; then
+  touch /tmp/stage-out/.done
+  wait "${mid_pid}" || { [ "${docker_rc}" -eq 0 ] && docker_rc=$?; }
+fi
+if [ "${docker_rc}" -ne 0 ]; then
+  exit "${docker_rc}"
+fi
 
 t_run1=$(date +%s)
 
@@ -304,3 +351,6 @@ fi
 t_save1=$(date +%s)
 
 echo "TIMING_SUMMARY job=${CI_JOB_NAME} cpus=$(nproc) submodules=$((t_sub1 - t_sub0))s docker=$((t_img1 - t_img0))s restore=$((t_art1 - t_art0))s build=$((t_run1 - t_run0))s save=$((t_save1 - t_save0))s total=$((t_save1 - t_start))s"
+if [ -d /cache ]; then
+  echo "${BUILDKITE_BUILD_NUMBER:-local} ${CI_JOB_NAME} $(date -u +%H:%M)" >> /cache/.lineage
+fi
