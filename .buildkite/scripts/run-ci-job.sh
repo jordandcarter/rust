@@ -105,6 +105,13 @@ if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 28 ] && [ -z "${SAVE_STAGE_A
   extra_args+=(--tmpfs "/checkout/obj:rw,exec,size=${tmpfs_size},uid=1000,gid=1000")
 else
   extra_args+=(--volume "${objdir}:/checkout/obj")
+  if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 28 ] && [ -n "${RESTORE_STAGE_ARTIFACT:-}" ]; then
+    host_triple="$(uname -m)-unknown-linux-gnu"
+    mkdir -p "${objdir}/build/${host_triple}/test" "${objdir}/build/${host_triple}/doc"
+    echo "Using Docker tmpfs for /checkout/obj/build/${host_triple}/{test,doc}"
+    extra_args+=(--tmpfs "/checkout/obj/build/${host_triple}/test:rw,exec,size=12g,uid=1000,gid=1000")
+    extra_args+=(--tmpfs "/checkout/obj/build/${host_triple}/doc:rw,exec,size=6g,uid=1000,gid=1000")
+  fi
 fi
 
 if [ -d /gitmirror ]; then
