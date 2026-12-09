@@ -145,8 +145,9 @@ steps:
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
       SCCACHE_BUCKET: ""
+      SCCACHE_FALLBACK_BUCKET: rust-lang-ci-sccache2
       SCCACHE_CACHE_SIZE: "40G"
-      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+      SKIP_SUBMODULES: src/gcc
       SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage1
       CUSTOM_SCRIPT: >-
         ../x.py build --stage 1 compiler library rustdoc
@@ -250,7 +251,7 @@ steps:
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-large
+      queue: linux-arm64-xl
     cache: *cache-arm64
     env:
       CI_JOB_NAME: test-aarch64-llvm-22-set1-other
@@ -275,13 +276,13 @@ steps:
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-large
+      queue: linux-arm64-xl
     cache: *cache-arm64
     env:
       CI_JOB_NAME: test-aarch64-llvm-22-set1-lib
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
-      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+      SKIP_SUBMODULES: src/gcc
       RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
         ../x.py --stage 2
@@ -294,7 +295,7 @@ steps:
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-large
+      queue: linux-arm64-xl
     cache: *cache-arm64
     env:
       CI_JOB_NAME: test-aarch64-llvm-22-set2-docs
@@ -321,7 +322,7 @@ steps:
       CI_JOB_NAME: test-aarch64-llvm-22-set2-misc
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
-      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+      SKIP_SUBMODULES: src/gcc
       RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
         ../x.py --stage 2

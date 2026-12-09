@@ -166,6 +166,14 @@ if [ -d /gitmirror ]; then
   extra_args+=(--volume /gitmirror:/gitmirror:ro)
 fi
 
+if [ -z "${SCCACHE_BUCKET:-}" ] && [ -n "${SCCACHE_FALLBACK_BUCKET:-}" ]; then
+  _sc_mb="$(du -sm /cache/sccache 2>/dev/null | awk '{print $1}')"
+  if [ "${_sc_mb:-0}" -lt 50 ]; then
+    echo "Local /cache/sccache is cold (${_sc_mb:-0}MB); using SCCACHE_BUCKET=${SCCACHE_FALLBACK_BUCKET}"
+    export SCCACHE_BUCKET="${SCCACHE_FALLBACK_BUCKET}"
+  fi
+fi
+
 if [ -n "${SCCACHE_BUCKET:-}" ]; then
   extra_args+=(--env SCCACHE_BUCKET --env SCCACHE_REGION --env AWS_REGION --env SCCACHE_S3_NO_CREDENTIALS=1)
 else
