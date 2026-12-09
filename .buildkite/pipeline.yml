@@ -184,7 +184,7 @@ steps:
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
         test tests/ui tests/rustdoc-js-std
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: compiletest & rustdoc)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: compiletest, rustdoc & float-parse)"
     key: test-aarch64-llvm-22-set1-other
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -207,7 +207,7 @@ steps:
         tests/incremental tests/debuginfo tests/ui-fulldeps
         tests/rustdoc-html tests/coverage-run-rustdoc tests/pretty
         tests/rustdoc-js tests/rustdoc-ui tests/rustdoc-json tests/run-make
-        src/librustdoc src/rustdoc-json-types
+        src/librustdoc src/rustdoc-json-types src/tools/test-float-parse
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set1: run-make-cargo)"
     key: test-aarch64-llvm-22-set1-cargo
@@ -228,7 +228,7 @@ steps:
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
         test tests/run-make-cargo
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: library & tidyselftest)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: library, tidyselftest & stdarch)"
     key: test-aarch64-llvm-22-set1-lib
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -245,7 +245,7 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test library tidyselftest
+        test library tidyselftest stdarch-gen-check
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set2: compiler)"
     key: test-aarch64-llvm-22-set2-compiler
@@ -266,7 +266,7 @@ steps:
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
         test compiler --skip compiler/rustc_codegen_cranelift
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer & cranelift)"
     key: test-aarch64-llvm-22-set2-ra
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -283,9 +283,9 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test src/tools/rust-analyzer
+        test src/tools/rust-analyzer compiler/rustc_codegen_cranelift
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: cranelift, src & misc)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: src & misc)"
     key: test-aarch64-llvm-22-set2-src
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -302,13 +302,10 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test compiler/rustc_codegen_cranelift &&
-        ../x.py --stage 2
-        --keep-stage 0 --keep-stage 1
-        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
         test --skip tidy --skip tests --skip library --skip tidyselftest
         --skip compiler --skip src/tools/rust-analyzer
         --skip src/librustdoc --skip src/rustdoc-json-types
+        --skip src/tools/test-float-parse --skip stdarch-gen-check
 
   # ---------------------------------------------------------------------------
   # 7. test-x86_64-gnu-tools (build on 16c -> 2 right-sized 4c shards)
