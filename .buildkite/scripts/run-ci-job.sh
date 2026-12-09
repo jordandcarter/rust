@@ -42,7 +42,9 @@ import os, subprocess, sys
 root = sys.argv[1]
 norm_compiler = sys.argv[2] == "1"
 ts = int(subprocess.check_output(["git", "-C", root, "show", "-s", "--format=%ct", "HEAD"]).strip())
-dirs = [
+paths = [
+    "src/stage0",
+    "src/etc",
     "src/bootstrap",
     "src/build_helper",
     "src/shim_utils",
@@ -53,9 +55,15 @@ dirs = [
     "src/tools/llvm-bitcode-linker",
 ]
 if norm_compiler:
-    dirs.extend(["compiler", "library"])
-for rel in dirs:
+    paths.extend(["compiler", "library", "tests/ui/attributes/doc_examples"])
+for rel in paths:
     top = os.path.join(root, rel)
+    if os.path.isfile(top):
+        try:
+            os.utime(top, (ts, ts), follow_symlinks=False)
+        except OSError:
+            pass
+        continue
     if not os.path.isdir(top):
         continue
     for dirpath, dirnames, filenames in os.walk(top):

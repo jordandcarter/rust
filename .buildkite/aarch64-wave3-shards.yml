@@ -183,6 +183,6 @@ steps:
         --skip src/tools/replace-version-placeholder --skip src/tools/remote-test-client
         --skip src/tools/rust-installer
         --skip src/tools/rust-analyzer --skip src/librustdoc
-        --skip src/tools/linkchecker --skip src/tools/error_index_generator
+        --skip src/tools/linkchecker --skip src/tools/error_index_generator --skip error-index
         --skip src/doc/rustdoc --skip src/doc/unstable-book --skip src/doc/rustc
         --skip src/tools/rustdoc-themes --skip src/tools/tier-check --skip src/tools/lint-docs
