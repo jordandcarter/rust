@@ -95,7 +95,7 @@ t_run0=$(date +%s)
 extra_args=()
 stage_in_tmpfs=0
 # Use native Docker tmpfs on 28GB+ machines (including 60GB+ SAVE_STAGE_ARTIFACT builds, which tar to /stage-out before container exit)
-if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 28 ] && [ -z "${RESTORE_STAGE_ARTIFACT:-}" ] && { [ -z "${SAVE_STAGE_ARTIFACT:-}" ] || [ "${mem_gb}" -ge 60 ]; }; then
+if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 28 ] && [ -z "${RESTORE_STAGE_ARTIFACT:-}" ]; then
   tmpfs_size="20g"
   if [ "${mem_gb}" -ge 120 ]; then
     tmpfs_size="72g"
