@@ -30,14 +30,14 @@ fi
 src/ci/scripts/verify-line-endings.sh
 src/ci/scripts/verify-stable-version-number.sh
 # Normalize source file mtimes ONLY for prebuilt stage1/stage2 tool crates
-# (rustdoc, cargo) to HEAD commit timestamp, and refresh git indices so
-# read-only /checkout stays 100% clean for download-ci-llvm and sccache.
+# (rustdoc, wasm-component-ld, llvm-bitcode-linker) to HEAD commit timestamp,
+# and refresh the git index so read-only /checkout stays clean for download-ci-llvm and sccache.
 if [ -n "${SAVE_STAGE_ARTIFACT:-}${RESTORE_STAGE_ARTIFACT:-}" ]; then
   python3 - "${root_dir}" <<'PY'
 import os, subprocess, sys
 root = sys.argv[1]
 ts = int(subprocess.check_output(["git", "-C", root, "show", "-s", "--format=%ct", "HEAD"]).strip())
-for rel in ("src/librustdoc", "src/tools/rustdoc", "src/rustdoc-json-types", "src/tools/cargo"):
+for rel in ("src/librustdoc", "src/tools/rustdoc", "src/rustdoc-json-types", "src/tools/wasm-component-ld", "src/tools/llvm-bitcode-linker"):
     top = os.path.join(root, rel)
     if not os.path.isdir(top):
         continue
@@ -51,9 +51,6 @@ for rel in ("src/librustdoc", "src/tools/rustdoc", "src/rustdoc-json-types", "sr
                 pass
 PY
   git -C "${root_dir}" update-index -q --refresh || true
-  if [ -e "${root_dir}/src/tools/cargo/.git" ]; then
-    git -C "${root_dir}/src/tools/cargo" update-index -q --refresh || true
-  fi
 fi
 t_sub1=$(date +%s)
 
