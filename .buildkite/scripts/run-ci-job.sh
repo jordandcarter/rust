@@ -347,6 +347,9 @@ if [ -n "${SAVE_STAGE_ARTIFACT:-}" ]; then
   ls -lh "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"
   (cd /tmp && buildkite-agent artifact upload "${SAVE_STAGE_ARTIFACT}.tar.zst")
   rm -f "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"
+  if [ -n "${POST_STAGE_PIPELINE:-}" ]; then
+    buildkite-agent pipeline upload "${POST_STAGE_PIPELINE}"
+  fi
 fi
 t_save1=$(date +%s)
 
