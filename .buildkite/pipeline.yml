@@ -20,9 +20,15 @@ x-cache-arm64: &cache-arm64
   paths:
     - /cache
 
+x-cache-arm64-build: &cache-arm64-build
+  name: rust-ci-arm64-build-v1
+  size: 64g
+  paths:
+    - /cache
+
 steps:
   # ---------------------------------------------------------------------------
-  # 1. test-pr-check-1 (3 parallel right-sized jobs)
+  # 1. test-pr-check-1 (3 parallel right-sized jobs on 4c)
   # ---------------------------------------------------------------------------
   - label: ":rust: test-pr-check-1 (host & reuse)"
     key: test-pr-check-1-host
@@ -51,6 +57,7 @@ steps:
     env:
       CI_JOB_NAME: test-pr-check-1-win-gnu
       IMAGE: test-pr-check-1
+      SKIP_SUBMODULES: src/gcc
       CUSTOM_SCRIPT: >-
         python3 ../x.py check --target=i686-pc-windows-gnu --host=i686-pc-windows-gnu
 
@@ -63,13 +70,14 @@ steps:
     env:
       CI_JOB_NAME: test-pr-check-1-tier1-std
       IMAGE: test-pr-check-1
+      SKIP_SUBMODULES: src/gcc
       CUSTOM_SCRIPT: >-
         python3 ../x.py check --set build.optimized-compiler-builtins=false
         core alloc std
         --target=aarch64-unknown-linux-gnu,i686-pc-windows-msvc,i686-unknown-linux-gnu,x86_64-apple-darwin,x86_64-pc-windows-gnu,x86_64-pc-windows-msvc
 
   # ---------------------------------------------------------------------------
-  # 2. test-pr-check-2 (2 parallel right-sized jobs)
+  # 2. test-pr-check-2 (2 parallel right-sized jobs on 4c)
   # ---------------------------------------------------------------------------
   - label: ":rust: test-pr-check-2 (check & clippy)"
     key: test-pr-check-2-check-clippy
@@ -80,6 +88,7 @@ steps:
     env:
       CI_JOB_NAME: test-pr-check-2-check-clippy
       IMAGE: test-pr-check-2
+      SKIP_SUBMODULES: src/gcc
       CUSTOM_SCRIPT: >-
         python3 ../x.py check &&
         python3 ../x.py clippy ci --stage 2
@@ -93,6 +102,7 @@ steps:
     env:
       CI_JOB_NAME: test-pr-check-2-test-doc
       IMAGE: test-pr-check-2
+      SKIP_SUBMODULES: src/gcc
       CUSTOM_SCRIPT: >-
         python3 ../x.py test --stage 1 core alloc std test proc_macro &&
         python3 ../x.py test --stage 1 tests/codegen-llvm --target wasm32-wasip3 &&
@@ -106,7 +116,7 @@ steps:
         BOOTSTRAP_TRACING=1 python3 ../x.py --help
 
   # ---------------------------------------------------------------------------
-  # 3. test-tidy
+  # 3. test-tidy (4c)
   # ---------------------------------------------------------------------------
   - label: ":rust: test-tidy"
     key: test-tidy
@@ -120,7 +130,7 @@ steps:
       SKIP_SUBMODULES: src/gcc
 
   # ---------------------------------------------------------------------------
-  # 4. test-x86_64-gnu-llvm-22 (right-sized to 8c)
+  # 4. test-x86_64-gnu-llvm-22 (8c)
   # ---------------------------------------------------------------------------
   - label: ":rust: test-x86_64-gnu-llvm-22"
     key: test-x86_64-gnu-llvm-22
@@ -132,53 +142,80 @@ steps:
       CI_JOB_NAME: test-x86_64-gnu-llvm-22
       ENABLE_GCC_CODEGEN: "1"
       DOCKER_SCRIPT: x86_64-gnu-llvm.sh
+      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
 
   # ---------------------------------------------------------------------------
-  # 5 & 6. test-aarch64-gnu-llvm-22-1 & -2 (build stage2 ONCE -> 4 balanced 16c shards)
+  # 5 & 6. test-aarch64-gnu-llvm-22-1 & -2
+  # Build stage2 ONCE on 8c with dedicated local NVMe sccache, then fan out to
+  # 6 exact disjoint shards whose union is 100% of `x.py --stage 2 test --skip tidy`.
   # ---------------------------------------------------------------------------
   - label: ":arm: build-aarch64-gnu-llvm-22 (stage 2)"
     key: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-xl
-    cache: *cache-arm64
+      queue: linux-arm64-large
+    cache: *cache-arm64-build
     env:
       CI_JOB_NAME: build-aarch64-llvm-22
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
+      SCCACHE_BUCKET: ""
+      SCCACHE_CACHE_SIZE: "40G"
+      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
       SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
         ../x.py build --stage 2 compiler library rustdoc
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: tests)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui & compiletest)"
     key: test-aarch64-llvm-22-set1-tests
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-xl
+      queue: linux-arm64-large
     cache: *cache-arm64
     env:
       CI_JOB_NAME: test-aarch64-llvm-22-set1-tests
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
+      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
       RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test --skip tidy --skip compiler --skip src --skip library --skip tidyselftest
+        test tests --skip tests/run-make-cargo --skip tests/rustdoc-js-std
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: library)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: run-make-cargo & rustdoc-js)"
+    key: test-aarch64-llvm-22-set1-cargo
+    depends_on: build-aarch64-llvm-22
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-arm64-large
+    cache: *cache-arm64
+    env:
+      CI_JOB_NAME: test-aarch64-llvm-22-set1-cargo
+      IMAGE: test-aarch64-gnu-llvm-22
+      LLVM_VERSION: "22"
+      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+      RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+      CUSTOM_SCRIPT: >-
+        ../x.py --stage 2
+        --keep-stage 0 --keep-stage 1
+        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
+        test tests/run-make-cargo tests/rustdoc-js-std
+
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: library & tidyselftest)"
     key: test-aarch64-llvm-22-set1-lib
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-xl
+      queue: linux-arm64-large
     cache: *cache-arm64
     env:
       CI_JOB_NAME: test-aarch64-llvm-22-set1-lib
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
+      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
       RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
         ../x.py --stage 2
@@ -191,49 +228,71 @@ steps:
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-xl
+      queue: linux-arm64-large
     cache: *cache-arm64
     env:
       CI_JOB_NAME: test-aarch64-llvm-22-set2-compiler
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
+      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
       RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test --skip tidy --skip tests --skip library --skip tidyselftest --skip src
+        test compiler
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: src)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer)"
+    key: test-aarch64-llvm-22-set2-ra
+    depends_on: build-aarch64-llvm-22
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-arm64-large
+    cache: *cache-arm64
+    env:
+      CI_JOB_NAME: test-aarch64-llvm-22-set2-ra
+      IMAGE: test-aarch64-gnu-llvm-22
+      LLVM_VERSION: "22"
+      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+      RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+      CUSTOM_SCRIPT: >-
+        ../x.py --stage 2
+        --keep-stage 0 --keep-stage 1
+        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
+        test src/tools/rust-analyzer
+
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: src & misc)"
     key: test-aarch64-llvm-22-set2-src
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-xl
+      queue: linux-arm64-large
     cache: *cache-arm64
     env:
       CI_JOB_NAME: test-aarch64-llvm-22-set2-src
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
+      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
       RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
       CUSTOM_SCRIPT: >-
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test --skip tidy --skip tests --skip library --skip tidyselftest --skip compiler
+        test --skip tidy --skip tests --skip library --skip tidyselftest --skip compiler --skip src/tools/rust-analyzer
 
   # ---------------------------------------------------------------------------
-  # 7. test-x86_64-gnu-tools (build once on 8c -> 2 right-sized fan-out shards)
+  # 7. test-x86_64-gnu-tools (build on 16c -> 2 right-sized 4c shards)
   # ---------------------------------------------------------------------------
   - label: ":rust: build-x86_64-gnu-tools (stage 2)"
     key: build-x86_64-tools
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-large
+      queue: linux-xl
     cache: *cache-amd64
     env:
       CI_JOB_NAME: build-x86_64-tools
       IMAGE: test-x86_64-gnu-tools
+      SKIP_SUBMODULES: src/gcc
       SAVE_STAGE_ARTIFACT: x86_64-tools-stage2
       CUSTOM_SCRIPT: >-
         python3 ../x.py build --stage 2 compiler rustdoc
@@ -248,6 +307,7 @@ steps:
     env:
       CI_JOB_NAME: test-x86_64-tools-suite
       IMAGE: test-x86_64-gnu-tools
+      SKIP_SUBMODULES: src/gcc
       RESTORE_STAGE_ARTIFACT: x86_64-tools-stage2
       CUSTOM_SCRIPT: >-
         set +e;
@@ -272,6 +332,7 @@ steps:
     env:
       CI_JOB_NAME: test-x86_64-tools-rustdoc-gui
       IMAGE: test-x86_64-gnu-tools
+      SKIP_SUBMODULES: src/gcc
       RESTORE_STAGE_ARTIFACT: x86_64-tools-stage2
       CUSTOM_SCRIPT: >-
         python3 ../x.py test tests/rustdoc-gui --stage 2
@@ -280,32 +341,33 @@ steps:
         --test-args '--jobs 1'
 
   # ---------------------------------------------------------------------------
-  # 8. test-x86_64-gnu-miri (8c)
+  # 8. test-x86_64-gnu-miri (16c + tmpfs)
   # ---------------------------------------------------------------------------
   - label: ":rust: test-x86_64-gnu-miri"
     key: test-x86_64-gnu-miri
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-large
+      queue: linux-xl
     cache: *cache-amd64
     env:
       CI_JOB_NAME: test-x86_64-gnu-miri
+      SKIP_SUBMODULES: src/gcc
 
   # ---------------------------------------------------------------------------
-  # 9. test-x86_64-gnu-gcc (right-sized to 8c)
+  # 9. test-x86_64-gnu-gcc (16c + tmpfs)
   # ---------------------------------------------------------------------------
   - label: ":rust: test-x86_64-gnu-gcc"
     key: test-x86_64-gnu-gcc
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-large
+      queue: linux-xl
     cache: *cache-amd64
     env:
       CI_JOB_NAME: test-x86_64-gnu-gcc
       CODEGEN_BACKENDS: llvm,gcc
 
   # ---------------------------------------------------------------------------
-  # 10. test-x86_64-gnu-gcc-core-tests (right-sized to 4c)
+  # 10. test-x86_64-gnu-gcc-core-tests (4c)
   # ---------------------------------------------------------------------------
   - label: ":rust: test-x86_64-gnu-gcc-core-tests"
     key: test-x86_64-gnu-gcc-core-tests
@@ -318,14 +380,15 @@ steps:
       CODEGEN_BACKENDS: gcc
 
   # ---------------------------------------------------------------------------
-  # 11. test-x86_64-gnu-next-trait-solver-polonius (right-sized to 8c)
+  # 11. test-x86_64-gnu-next-trait-solver-polonius (16c + tmpfs)
   # ---------------------------------------------------------------------------
   - label: ":rust: test-x86_64-gnu-next-trait-solver-polonius"
     key: test-x86_64-gnu-next-trait-solver-polonius
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-large
+      queue: linux-xl
     cache: *cache-amd64
     env:
       CI_JOB_NAME: test-x86_64-gnu-next-trait-solver-polonius
       CODEGEN_BACKENDS: llvm
+      SKIP_SUBMODULES: src/gcc

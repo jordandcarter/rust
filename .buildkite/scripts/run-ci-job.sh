@@ -113,7 +113,7 @@ if [ -n "${SCCACHE_BUCKET:-}" ]; then
   extra_args+=(--env SCCACHE_BUCKET --env SCCACHE_REGION --env AWS_REGION --env SCCACHE_S3_NO_CREDENTIALS=1)
 else
   mkdir -p /cache/sccache
-  extra_args+=(--env SCCACHE_DIR=/sccache --volume /cache/sccache:/sccache)
+  extra_args+=(--env SCCACHE_DIR=/sccache --env "SCCACHE_CACHE_SIZE=${SCCACHE_CACHE_SIZE:-40G}" --volume /cache/sccache:/sccache)
 fi
 
 if [ "${ENABLE_GCC_CODEGEN:-}" = "1" ]; then
