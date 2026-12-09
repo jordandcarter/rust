@@ -165,7 +165,7 @@ steps:
       CUSTOM_SCRIPT: >-
         ../x.py build --stage 2 compiler library
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui, stdarch & tidy)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui)"
     key: test-aarch64-llvm-22-set1-ui
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -182,7 +182,7 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test tests/ui stdarch-gen-check tidyselftest
+        test tests/ui
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set1: compiletest & rustdoc)"
     key: test-aarch64-llvm-22-set1-other
@@ -214,7 +214,7 @@ steps:
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-xl
+      queue: linux-arm64-large
     cache: *cache-arm64
     env:
       CI_JOB_NAME: test-aarch64-llvm-22-set1-cargo
@@ -228,7 +228,7 @@ steps:
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
         test tests/run-make-cargo
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: library & rustdoc-js-std)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: library & float-parse)"
     key: test-aarch64-llvm-22-set1-lib
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -245,14 +245,14 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test library tests/rustdoc-js-std
+        test library src/tools/test-float-parse
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set2: compiler)"
     key: test-aarch64-llvm-22-set2-compiler
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-xl
+      queue: linux-arm64-large
     cache: *cache-arm64
     env:
       CI_JOB_NAME: test-aarch64-llvm-22-set2-compiler
@@ -264,9 +264,9 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test compiler
+        test compiler --skip compiler/rustc_codegen_cranelift
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer)"
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer & cranelift)"
     key: test-aarch64-llvm-22-set2-ra
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
@@ -283,17 +283,17 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test src/tools/rust-analyzer
+        test src/tools/rust-analyzer compiler/rustc_codegen_cranelift
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: src & misc)"
-    key: test-aarch64-llvm-22-set2-src
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: docs & linkcheck)"
+    key: test-aarch64-llvm-22-set2-docs
     depends_on: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
       queue: linux-arm64-large
     cache: *cache-arm64
     env:
-      CI_JOB_NAME: test-aarch64-llvm-22-set2-src
+      CI_JOB_NAME: test-aarch64-llvm-22-set2-docs
       IMAGE: test-aarch64-gnu-llvm-22
       LLVM_VERSION: "22"
       SKIP_SUBMODULES: src/gcc
@@ -302,10 +302,29 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test --skip tidy --skip tests --skip library --skip tidyselftest
-        --skip compiler --skip src/tools/rust-analyzer
-        --skip src/librustdoc --skip src/rustdoc-json-types
-        --skip stdarch-gen-check
+        test tests/rustdoc-js-std src/tools/linkchecker error-index
+
+  - label: ":arm: test-aarch64-gnu-llvm-22 (set2: misc tools)"
+    key: test-aarch64-llvm-22-set2-misc
+    depends_on: build-aarch64-llvm-22
+    command: ".buildkite/scripts/run-ci-job.sh"
+    agents:
+      queue: linux-arm64-medium
+    cache: *cache-arm64
+    env:
+      CI_JOB_NAME: test-aarch64-llvm-22-set2-misc
+      IMAGE: test-aarch64-gnu-llvm-22
+      LLVM_VERSION: "22"
+      SKIP_SUBMODULES: src/gcc
+      RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+      CUSTOM_SCRIPT: >-
+        ../x.py --stage 2
+        --keep-stage 0 --keep-stage 1
+        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
+        test --skip tidy --skip tests --skip library --skip compiler
+        --skip src/tools/rust-analyzer --skip src/librustdoc
+        --skip src/rustdoc-json-types --skip src/tools/linkchecker
+        --skip error-index --skip src/tools/test-float-parse
 
   # ---------------------------------------------------------------------------
   # 7. test-x86_64-gnu-tools (build on 16c -> 2 right-sized 4c shards)
