@@ -53,6 +53,7 @@ paths = [
     "src/rustdoc-json-types",
     "src/tools/wasm-component-ld",
     "src/tools/llvm-bitcode-linker",
+    "src/tools/cargo",
 ]
 if norm_compiler:
     paths.extend(["compiler", "library", "tests/ui/attributes/doc_examples"])
@@ -76,6 +77,9 @@ for rel in paths:
                 pass
 PY
   git -C "${root_dir}" update-index -q --refresh || true
+  if [ -d "${root_dir}/src/tools/cargo/.git" ] || [ -f "${root_dir}/src/tools/cargo/.git" ]; then
+    git -C "${root_dir}/src/tools/cargo" update-index -q --refresh || true
+  fi
   if [ "${NORMALIZE_COMPILER_MTIMES:-0}" = "1" ]; then
     git -C "${root_dir}" submodule foreach -q 'git update-index -q --refresh' || true
   fi
@@ -187,6 +191,9 @@ else
     echo "Using Docker tmpfs for /checkout/obj/build/${host_triple}/{test,doc}"
     extra_args+=(--tmpfs "/checkout/obj/build/${host_triple}/test:rw,exec,size=12g,uid=1000,gid=1000")
     extra_args+=(--tmpfs "/checkout/obj/build/${host_triple}/doc:rw,exec,size=6g,uid=1000,gid=1000")
+    if [ "${USE_TMPFS_TMPDIR:-0}" = "1" ]; then
+      extra_args+=(--env "TMPDIR=/checkout/obj/build/${host_triple}/test/.tmp")
+    fi
   fi
 fi
 
@@ -199,6 +206,25 @@ if [ -n "${SCCACHE_BUCKET:-}" ]; then
 else
   mkdir -p /cache/sccache
   extra_args+=(--env SCCACHE_DIR=/sccache --env "SCCACHE_CACHE_SIZE=${SCCACHE_CACHE_SIZE:-40G}" --volume /cache/sccache:/sccache)
+  rm -f /tmp/sccache-seed.tar
+  if [ -n "${SCCACHE_SEED_BUILD:-}" ] && [ -n "${SCCACHE_SEED_ARTIFACT:-}" ] && [ ! -f /cache/.sccache-seeded ]; then
+    echo "--- :package: Downloading sccache seed ${SCCACHE_SEED_ARTIFACT} from build ${SCCACHE_SEED_BUILD}"
+    if ! command -v zstd >/dev/null 2>&1; then
+      apt-get update -qq && apt-get install -y -qq zstd >/dev/null
+    fi
+    rm -f "/tmp/${SCCACHE_SEED_ARTIFACT}"
+    if buildkite-agent artifact download "${SCCACHE_SEED_ARTIFACT}" /tmp/ --build "${SCCACHE_SEED_BUILD}"; then
+      zstd -T0 -d --rm "/tmp/${SCCACHE_SEED_ARTIFACT}" -o /tmp/sccache-seed.tar
+      extra_args+=(--volume /tmp/sccache-seed.tar:/sccache-seed.tar:ro)
+    else
+      echo "Warning: could not download sccache seed; continuing with local cache"
+    fi
+  fi
+  if [ -n "${SAVE_SCCACHE_ARTIFACT:-}" ]; then
+    mkdir -p /tmp/sccache-out
+    rm -f /tmp/sccache-out/sccache.tar "/tmp/${SAVE_SCCACHE_ARTIFACT}"
+    extra_args+=(--volume /tmp/sccache-out:/sccache-out --env "SAVE_SCCACHE_IN_CONTAINER=1")
+  fi
 fi
 
 if [ "${ENABLE_GCC_CODEGEN:-}" = "1" ]; then
@@ -234,6 +260,19 @@ if id -u user >/dev/null 2>&1; then
 fi
 mkdir -p /checkout/obj/tmp /checkout/obj/cores
 touch /checkout/obj/github-summary.md
+if [ -n "${TMPDIR:-}" ]; then
+  mkdir -p "${TMPDIR}"
+  chown "${u}:${u}" "${TMPDIR}"
+fi
+if [ -f /sccache-seed.tar ] && [ -d /sccache ]; then
+  _sc_mb="$(du -sm /sccache 2>/dev/null | cut -f1)"
+  if [ "${_sc_mb:-0}" -lt 150 ]; then
+    echo "Seeding cold /sccache (${_sc_mb:-0}MB) from artifact..."
+    tar -xf /sccache-seed.tar -C /sccache
+  else
+    echo "Local /sccache already warm (${_sc_mb}MB); skipping seed"
+  fi
+fi
 if [ -n "${RESTORE_STAGE_ARTIFACTS_IN_CONTAINER:-}" ]; then
   IFS="," read -ra _in_arts <<< "${RESTORE_STAGE_ARTIFACTS_IN_CONTAINER}"
   for _a in "${_in_arts[@]}"; do
@@ -251,42 +290,65 @@ for d in /cargo /bootstrap-cache /sccache; do
 done
 df -h /checkout/obj /bootstrap-cache /cargo 2>/dev/null || true
 export RUST_CONFIGURE_ARGS="${RUST_CONFIGURE_ARGS:-} --set build.bootstrap-cache-path=/bootstrap-cache"
-if [ -n "${SAVE_STAGE_ARTIFACT_IN_CONTAINER:-}" ]; then
+if [ -n "${SAVE_STAGE_ARTIFACT_IN_CONTAINER:-}" ] || [ "${SAVE_SCCACHE_IN_CONTAINER:-0}" = "1" ]; then
   /checkout/src/ci/run.sh
-  du -sh /checkout/obj/build || true
-  _tar_paths=()
-  for _p in ${SAVE_STAGE_ARTIFACT_PATHS:-build}; do
-    [ -e "/checkout/obj/${_p}" ] && _tar_paths+=("${_p}")
-  done
-  tar --exclude="build/cache" --exclude="*/incremental" --exclude="*/doc" \
-    -cf "/stage-out/${SAVE_STAGE_ARTIFACT_IN_CONTAINER}.tar" \
-    -C /checkout/obj "${_tar_paths[@]}"
+  if [ -n "${SAVE_STAGE_ARTIFACT_IN_CONTAINER:-}" ]; then
+    du -sh /checkout/obj/build || true
+    _tar_paths=()
+    for _p in ${SAVE_STAGE_ARTIFACT_PATHS:-build}; do
+      [ -e "/checkout/obj/${_p}" ] && _tar_paths+=("${_p}")
+    done
+    tar --exclude="build/cache" --exclude="*/incremental" --exclude="*/doc" \
+      -cf "/stage-out/${SAVE_STAGE_ARTIFACT_IN_CONTAINER}.tar" \
+      -C /checkout/obj "${_tar_paths[@]}"
+  fi
+  if [ "${SAVE_SCCACHE_IN_CONTAINER:-0}" = "1" ] && [ -d /sccache ]; then
+    _sc_mb="$(du -sm /sccache 2>/dev/null | cut -f1)"
+    echo "Local /sccache size after run: ${_sc_mb:-0}MB"
+    if [ "${_sc_mb:-0}" -ge 100 ]; then
+      tar -cf /sccache-out/sccache.tar -C /sccache .
+    fi
+  fi
 else
   exec /checkout/src/ci/run.sh
 fi
 '
 
 mid_pid=""
-if [ -n "${MID_STAGE_ARTIFACT:-}" ]; then
+_mid_specs="${MID_STAGE_CHECKPOINTS:-}"
+if [ -z "${_mid_specs}" ] && [ -n "${MID_STAGE_ARTIFACT:-}" ]; then
+  _mid_specs="${MID_STAGE_ARTIFACT}:${MID_STAGE_PIPELINE:-}"
+fi
+if [ -n "${_mid_specs}" ]; then
   if ! command -v zstd >/dev/null 2>&1; then
     apt-get update -qq && apt-get install -y -qq zstd >/dev/null
   fi
   mkdir -p /tmp/stage-out
-  rm -f "/tmp/stage-out/${MID_STAGE_ARTIFACT}.tar" "/tmp/stage-out/${MID_STAGE_ARTIFACT}.ready" "/tmp/stage-out/.done" "/tmp/${MID_STAGE_ARTIFACT}.tar.zst"
+  rm -f /tmp/stage-out/.done
+  IFS=',' read -ra _mid_list <<< "${_mid_specs}"
+  for _spec in "${_mid_list[@]}"; do
+    _art="${_spec%%:*}"
+    rm -f "/tmp/stage-out/${_art}.tar" "/tmp/stage-out/${_art}.ready" "/tmp/${_art}.tar.zst"
+  done
   (
     set -euo pipefail
-    while [ ! -f "/tmp/stage-out/${MID_STAGE_ARTIFACT}.ready" ]; do
-      [ -f /tmp/stage-out/.done ] && exit 0
-      sleep 2
+    for _spec in "${_mid_list[@]}"; do
+      _art="${_spec%%:*}"
+      _pipe="${_spec#*:}"
+      [ "${_pipe}" = "${_spec}" ] && _pipe=""
+      while [ ! -f "/tmp/stage-out/${_art}.ready" ]; do
+        [ -f /tmp/stage-out/.done ] && exit 0
+        sleep 2
+      done
+      echo "--- :package: Mid-run upload ${_art}"
+      zstd -T2 -1 --rm "/tmp/stage-out/${_art}.tar" -o "/tmp/${_art}.tar.zst"
+      ls -lh "/tmp/${_art}.tar.zst"
+      (cd /tmp && buildkite-agent artifact upload "${_art}.tar.zst")
+      rm -f "/tmp/${_art}.tar.zst" "/tmp/stage-out/${_art}.ready"
+      if [ -n "${_pipe}" ]; then
+        buildkite-agent pipeline upload "${_pipe}"
+      fi
     done
-    echo "--- :package: Mid-run upload ${MID_STAGE_ARTIFACT}"
-    zstd -T2 -1 --rm "/tmp/stage-out/${MID_STAGE_ARTIFACT}.tar" -o "/tmp/${MID_STAGE_ARTIFACT}.tar.zst"
-    ls -lh "/tmp/${MID_STAGE_ARTIFACT}.tar.zst"
-    (cd /tmp && buildkite-agent artifact upload "${MID_STAGE_ARTIFACT}.tar.zst")
-    rm -f "/tmp/${MID_STAGE_ARTIFACT}.tar.zst" "/tmp/stage-out/${MID_STAGE_ARTIFACT}.ready"
-    if [ -n "${MID_STAGE_PIPELINE:-}" ]; then
-      buildkite-agent pipeline upload "${MID_STAGE_PIPELINE}"
-    fi
   ) &
   mid_pid=$!
 fi
@@ -359,6 +421,18 @@ if [ -n "${SAVE_STAGE_ARTIFACT:-}" ]; then
     buildkite-agent pipeline upload "${POST_STAGE_PIPELINE}"
   fi
 fi
+if [ -n "${SAVE_SCCACHE_ARTIFACT:-}" ] && [ -f /tmp/sccache-out/sccache.tar ]; then
+  echo "--- :package: Uploading sccache seed ${SAVE_SCCACHE_ARTIFACT}"
+  if ! command -v zstd >/dev/null 2>&1; then
+    apt-get update -qq && apt-get install -y -qq zstd >/dev/null
+  fi
+  [ -d /cache ] && touch /cache/.sccache-seeded
+  zstd -T0 -1 --rm /tmp/sccache-out/sccache.tar -o "/tmp/${SAVE_SCCACHE_ARTIFACT}"
+  ls -lh "/tmp/${SAVE_SCCACHE_ARTIFACT}"
+  (cd /tmp && buildkite-agent artifact upload "${SAVE_SCCACHE_ARTIFACT}")
+  rm -f "/tmp/${SAVE_SCCACHE_ARTIFACT}"
+fi
+rm -f /tmp/sccache-seed.tar
 t_save1=$(date +%s)
 
 echo "TIMING_SUMMARY job=${CI_JOB_NAME} cpus=$(nproc) submodules=$((t_sub1 - t_sub0))s docker=$((t_img1 - t_img0))s restore=$((t_art1 - t_art0))s build=$((t_run1 - t_run0))s save=$((t_save1 - t_save0))s total=$((t_save1 - t_start))s"

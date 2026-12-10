@@ -122,13 +122,14 @@ steps:
       CODEGEN_BACKENDS: llvm
       SCCACHE_BUCKET: ""
       SCCACHE_CACHE_SIZE: "40G"
+      SCCACHE_SEED_ARTIFACT: sccache-aarch64-stage1.tar.zst
+      SAVE_SCCACHE_ARTIFACT: sccache-aarch64-stage1.tar.zst
       SKIP_SUBMODULES: src/gcc
       SPARSE_LLVM_COMPILER_RT: "1"
       NORMALIZE_COMPILER_MTIMES: "1"
-      MID_STAGE_ARTIFACT: aarch64-llvm-22-stage1
-      MID_STAGE_PIPELINE: .buildkite/aarch64-compiler-shard.yml
-      SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
-      POST_STAGE_PIPELINE: .buildkite/aarch64-wave3-shards.yml
+      MID_STAGE_CHECKPOINTS: "aarch64-llvm-22-stage1:.buildkite/aarch64-compiler-shard.yml,aarch64-llvm-22-stage2:.buildkite/aarch64-wave3-shards.yml"
+      SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2-cargo
+      POST_STAGE_PIPELINE: .buildkite/aarch64-cargo-shard.yml
       CUSTOM_SCRIPT: >-
         ../x.py build --stage 1 library rustdoc &&
         tar --exclude='build/cache' --exclude='*/incremental' --exclude='*/doc'
@@ -136,7 +137,14 @@ steps:
         touch /stage-out/aarch64-llvm-22-stage1.ready &&
         ../x.py build --stage 2
         --keep-stage 0 --keep-stage-std 0 --keep-stage-std 1
-        library rustdoc
+        library rustdoc &&
+        tar --exclude='build/cache' --exclude='*/incremental' --exclude='*/doc'
+        -cf /stage-out/aarch64-llvm-22-stage2.tar -C /checkout/obj build &&
+        touch /stage-out/aarch64-llvm-22-stage2.ready &&
+        ../x.py build --stage 2
+        --keep-stage 0 --keep-stage 1
+        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
+        src/tools/cargo
 
   # ---------------------------------------------------------------------------
   # 7. test-x86_64-gnu-tools (build on 16c -> 2 right-sized 4c shards)

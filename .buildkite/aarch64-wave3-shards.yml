@@ -34,25 +34,6 @@ steps:
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
         test tests/ui
 
-  - label: ":arm: test-aarch64-gnu-llvm-22 (set1: run-make-cargo)"
-    key: test-aarch64-llvm-22-set1-cargo
-    depends_on: []
-    command: ".buildkite/scripts/run-ci-job.sh"
-    agents:
-      queue: linux-arm64-large
-    cache: *cache-arm64
-    env:
-      CI_JOB_NAME: test-aarch64-llvm-22-set1-cargo
-      IMAGE: test-aarch64-gnu-llvm-22
-      LLVM_VERSION: "22"
-      SKIP_SUBMODULES: "src/llvm-project,src/gcc"
-      RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
-      CUSTOM_SCRIPT: >-
-        ../x.py --stage 2
-        --keep-stage 0 --keep-stage 1
-        --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test tests/run-make-cargo
-
   - label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer)"
     key: test-aarch64-llvm-22-set2-ra
     depends_on: []
