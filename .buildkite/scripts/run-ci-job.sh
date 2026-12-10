@@ -265,12 +265,13 @@ if [ -n "${TMPDIR:-}" ]; then
   chown "${u}:${u}" "${TMPDIR}"
 fi
 if [ -f /sccache-seed.tar ] && [ -d /sccache ]; then
-  _sc_mb="$(du -sm /sccache 2>/dev/null | cut -f1)"
-  if [ "${_sc_mb:-0}" -lt 150 ]; then
-    echo "Seeding cold /sccache (${_sc_mb:-0}MB) from artifact..."
+  if [ ! -f /sccache/.seeded-v2 ]; then
+    _sc_mb="$(du -sm /sccache 2>/dev/null | cut -f1)"
+    echo "Seeding /sccache (${_sc_mb:-0}MB -> seed v2) from artifact..."
     tar -xf /sccache-seed.tar -C /sccache
+    touch /sccache/.seeded-v2
   else
-    echo "Local /sccache already warm (${_sc_mb}MB); skipping seed"
+    echo "Local /sccache already has seed v2; skipping seed"
   fi
 fi
 if [ -n "${RESTORE_STAGE_ARTIFACTS_IN_CONTAINER:-}" ]; then
