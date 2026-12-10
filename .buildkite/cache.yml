@@ -1,3 +1,4 @@
+# Branch-scoped ARM64 sccache (registry: rust-sccache)
 caches:
   - name: aarch64_sccache
     cache_key:
