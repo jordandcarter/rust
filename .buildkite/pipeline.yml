@@ -264,7 +264,6 @@ steps:
     env:
       CI_JOB_NAME: test-x86_64-gnu-gcc
       CODEGEN_BACKENDS: llvm,gcc
-      SPARSE_LLVM_COMPILER_RT: "1"
 
   # ---------------------------------------------------------------------------
   # 10. test-x86_64-gnu-gcc-core-tests (4c)
@@ -278,7 +277,6 @@ steps:
     env:
       CI_JOB_NAME: test-x86_64-gnu-gcc-core-tests
       CODEGEN_BACKENDS: gcc
-      SPARSE_LLVM_COMPILER_RT: "1"
 
   # ---------------------------------------------------------------------------
   # 11. test-x86_64-gnu-next-trait-solver-polonius (8c + 20g tmpfs)
