@@ -159,9 +159,9 @@ steps:
       LLVM_VERSION: "22"
       CODEGEN_BACKENDS: llvm
       SCCACHE_BUCKET: ""
-      SCCACHE_CACHE_SIZE: "40G"
-      SCCACHE_SEED_ARTIFACT: sccache-aarch64-stage1.tar.zst
-      SAVE_SCCACHE_ARTIFACT: sccache-aarch64-stage1.tar.zst
+      SCCACHE_CACHE_SIZE: "1G"
+      BUILDKITE_AGENT_CACHE_REGISTRY: "rust-sccache"
+      SCCACHE_CACHE_NAME: "aarch64_sccache"
       SKIP_SUBMODULES: src/gcc
       SPARSE_LLVM_COMPILER_RT: "1"
       NORMALIZE_COMPILER_MTIMES: "1"

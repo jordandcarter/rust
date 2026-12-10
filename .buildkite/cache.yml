@@ -1,0 +1,9 @@
+caches:
+  - name: aarch64_sccache
+    cache_key:
+      - aarch64-llvm-22-sccache-v1
+      - checksum: src/stage0
+        fallback_limit: true
+      - env: BUILDKITE_COMMIT
+    target_paths:
+      - /tmp/bk-sccache

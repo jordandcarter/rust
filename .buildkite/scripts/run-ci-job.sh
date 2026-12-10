@@ -203,28 +203,25 @@ fi
 
 if [ -n "${SCCACHE_BUCKET:-}" ]; then
   extra_args+=(--env SCCACHE_BUCKET --env SCCACHE_REGION --env AWS_REGION --env SCCACHE_S3_NO_CREDENTIALS=1)
+elif [ -n "${SCCACHE_CACHE_NAME:-}" ]; then
+  rm -rf /tmp/bk-sccache
+  mkdir -p /tmp/bk-sccache
+  echo "--- :package: Restoring Buildkite cache ${SCCACHE_CACHE_NAME}"
+  buildkite-agent cache restore --name "${SCCACHE_CACHE_NAME}"
+  mkdir -p /tmp/bk-sccache
+  extra_args+=(
+    --env SCCACHE_DIR=/sccache
+    --env "SCCACHE_CACHE_SIZE=${SCCACHE_CACHE_SIZE:-1G}"
+    --tmpfs "/sccache:rw,size=2g"
+    --volume /tmp/bk-sccache:/sccache-cache
+    --env SAVE_SCCACHE_IN_CONTAINER=1
+  )
 else
-  mkdir -p /cache/sccache
-  extra_args+=(--env SCCACHE_DIR=/sccache --env "SCCACHE_CACHE_SIZE=${SCCACHE_CACHE_SIZE:-40G}" --volume /cache/sccache:/sccache)
-  rm -f /tmp/sccache-seed.tar
-  if [ -n "${SCCACHE_SEED_BUILD:-}" ] && [ -n "${SCCACHE_SEED_ARTIFACT:-}" ] && [ ! -f /cache/.sccache-seeded ]; then
-    echo "--- :package: Downloading sccache seed ${SCCACHE_SEED_ARTIFACT} from build ${SCCACHE_SEED_BUILD}"
-    if ! command -v zstd >/dev/null 2>&1; then
-      apt-get update -qq && apt-get install -y -qq zstd >/dev/null
-    fi
-    rm -f "/tmp/${SCCACHE_SEED_ARTIFACT}"
-    if buildkite-agent artifact download "${SCCACHE_SEED_ARTIFACT}" /tmp/ --build "${SCCACHE_SEED_BUILD}"; then
-      zstd -T0 -d --rm "/tmp/${SCCACHE_SEED_ARTIFACT}" -o /tmp/sccache-seed.tar
-      extra_args+=(--volume /tmp/sccache-seed.tar:/sccache-seed.tar:ro)
-    else
-      echo "Warning: could not download sccache seed; continuing with local cache"
-    fi
-  fi
-  if [ -n "${SAVE_SCCACHE_ARTIFACT:-}" ]; then
-    mkdir -p /tmp/sccache-out
-    rm -f /tmp/sccache-out/sccache.tar "/tmp/${SAVE_SCCACHE_ARTIFACT}"
-    extra_args+=(--volume /tmp/sccache-out:/sccache-out --env "SAVE_SCCACHE_IN_CONTAINER=1")
-  fi
+  extra_args+=(
+    --env SCCACHE_DIR=/sccache
+    --env "SCCACHE_CACHE_SIZE=${SCCACHE_CACHE_SIZE:-1G}"
+    --tmpfs "/sccache:rw,size=2g"
+  )
 fi
 
 if [ "${ENABLE_GCC_CODEGEN:-}" = "1" ]; then
@@ -264,15 +261,10 @@ if [ -n "${TMPDIR:-}" ]; then
   mkdir -p "${TMPDIR}"
   chown "${u}:${u}" "${TMPDIR}"
 fi
-if [ -f /sccache-seed.tar ] && [ -d /sccache ]; then
-  if [ ! -f /sccache/.seeded-v2 ]; then
-    _sc_mb="$(du -sm /sccache 2>/dev/null | cut -f1)"
-    echo "Seeding /sccache (${_sc_mb:-0}MB -> seed v2) from artifact..."
-    tar -xf /sccache-seed.tar -C /sccache
-    touch /sccache/.seeded-v2
-  else
-    echo "Local /sccache already has seed v2; skipping seed"
-  fi
+if [ -f /sccache-cache/sccache.tar ] && [ -d /sccache ]; then
+  echo "Extracting restored sccache archive into /sccache..."
+  tar -xf /sccache-cache/sccache.tar -C /sccache
+  rm -f /sccache-cache/sccache.tar
 fi
 if [ -n "${RESTORE_STAGE_ARTIFACTS_IN_CONTAINER:-}" ]; then
   IFS="," read -ra _in_arts <<< "${RESTORE_STAGE_ARTIFACTS_IN_CONTAINER}"
@@ -307,7 +299,9 @@ if [ -n "${SAVE_STAGE_ARTIFACT_IN_CONTAINER:-}" ] || [ "${SAVE_SCCACHE_IN_CONTAI
     _sc_mb="$(du -sm /sccache 2>/dev/null | cut -f1)"
     echo "Local /sccache size after run: ${_sc_mb:-0}MB"
     if [ "${_sc_mb:-0}" -ge 100 ]; then
-      tar -cf /sccache-out/sccache.tar -C /sccache .
+      tar -cf /sccache-cache/sccache.tar -C /sccache .
+      chmod 0644 /sccache-cache/sccache.tar
+      chown "$(stat -c '%u:%g' /sccache-cache)" /sccache-cache/sccache.tar 2>/dev/null || true
     fi
   fi
 else
@@ -422,18 +416,12 @@ if [ -n "${SAVE_STAGE_ARTIFACT:-}" ]; then
     buildkite-agent pipeline upload "${POST_STAGE_PIPELINE}"
   fi
 fi
-if [ -n "${SAVE_SCCACHE_ARTIFACT:-}" ] && [ -f /tmp/sccache-out/sccache.tar ]; then
-  echo "--- :package: Uploading sccache seed ${SAVE_SCCACHE_ARTIFACT}"
-  if ! command -v zstd >/dev/null 2>&1; then
-    apt-get update -qq && apt-get install -y -qq zstd >/dev/null
-  fi
-  [ -d /cache ] && touch /cache/.sccache-seeded
-  zstd -T0 -1 --rm /tmp/sccache-out/sccache.tar -o "/tmp/${SAVE_SCCACHE_ARTIFACT}"
-  ls -lh "/tmp/${SAVE_SCCACHE_ARTIFACT}"
-  (cd /tmp && buildkite-agent artifact upload "${SAVE_SCCACHE_ARTIFACT}")
-  rm -f "/tmp/${SAVE_SCCACHE_ARTIFACT}"
+if [ -n "${SCCACHE_CACHE_NAME:-}" ] && [ -f /tmp/bk-sccache/sccache.tar ]; then
+  echo "--- :package: Saving Buildkite cache ${SCCACHE_CACHE_NAME}"
+  ls -lh /tmp/bk-sccache/sccache.tar
+  buildkite-agent cache save --name "${SCCACHE_CACHE_NAME}"
+  rm -rf /tmp/bk-sccache
 fi
-rm -f /tmp/sccache-seed.tar
 t_save1=$(date +%s)
 
 echo "TIMING_SUMMARY job=${CI_JOB_NAME} cpus=$(nproc) submodules=$((t_sub1 - t_sub0))s docker=$((t_img1 - t_img0))s restore=$((t_art1 - t_art0))s build=$((t_run1 - t_run0))s save=$((t_save1 - t_save0))s total=$((t_save1 - t_start))s"
