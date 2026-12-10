@@ -8,7 +8,7 @@ steps:
     agents:
       queue: linux-medium
     cache:
-      name: rust-ci-amd64-v1
-      size: 64g
+      name: rust-ci-citool-v1
+      size: 4g
       paths:
         - /cache

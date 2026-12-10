@@ -53,7 +53,7 @@ fn real_pr_pipeline_emits_valid_static_dag() {
     assert!(!by_key.contains_key("test-aarch64-gnu-llvm-22-2"));
     assert!(!by_key.contains_key("test-x86_64-gnu-tools"));
 
-    // Static depends_on wiring for ARM64 (2-stage + parallel cargo/rustdoc) and tools/miri.
+    // Static depends_on wiring for ARM64 (2-stage + parallel cargo) and tools/miri.
     assert_eq!(by_key["test-x86_64-tools-suite"].depends_on, vec!["build-x86_64-tools"]);
     assert_eq!(by_key["test-x86_64-gnu-miri"].depends_on, vec!["build-x86_64-tools"]);
     assert!(by_key["test-aarch64-llvm-22-stage0"].depends_on.is_empty());
@@ -62,28 +62,20 @@ fn real_pr_pipeline_emits_valid_static_dag() {
         vec!["build-aarch64-llvm-22-stage1"]
     );
     assert_eq!(
-        by_key["build-aarch64-llvm-22-rustdoc"].depends_on,
-        vec!["build-aarch64-llvm-22-stage2"]
-    );
-    assert_eq!(
         by_key["build-aarch64-llvm-22-cargo"].depends_on,
         vec!["build-aarch64-llvm-22-stage1"]
     );
     assert_eq!(
         by_key["test-aarch64-llvm-22-set1-ui"].depends_on,
-        vec!["build-aarch64-llvm-22-stage2", "build-aarch64-llvm-22-rustdoc"]
+        vec!["build-aarch64-llvm-22-stage2"]
     );
     assert_eq!(
         by_key["test-aarch64-llvm-22-set1-cargo"].depends_on,
-        vec![
-            "build-aarch64-llvm-22-stage2",
-            "build-aarch64-llvm-22-rustdoc",
-            "build-aarch64-llvm-22-cargo",
-        ]
+        vec!["build-aarch64-llvm-22-stage2", "build-aarch64-llvm-22-cargo"]
     );
     assert_eq!(
         by_key["test-aarch64-llvm-22-set2-compiler"].depends_on,
-        vec!["build-aarch64-llvm-22-stage1"]
+        vec!["build-aarch64-llvm-22-stage2"]
     );
     assert_eq!(
         by_key["test-aarch64-llvm-22-set2-ra"].depends_on,
