@@ -171,7 +171,8 @@ sharded_groups:
           SCCACHE_CACHE_SIZE: "1G"
           BUILDKITE_AGENT_CACHE_REGISTRY: rust-sccache
           SCCACHE_CACHE_NAME: aarch64_sccache
-          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
           NORMALIZE_COMPILER_MTIMES: "1"
           SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage1
         script: ../x.py build --stage 1 library rustdoc
@@ -184,7 +185,8 @@ sharded_groups:
         cache: arm64_build
         env:
           CODEGEN_BACKENDS: llvm
-          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
           NORMALIZE_COMPILER_MTIMES: "1"
           RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage1
           SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
@@ -279,7 +281,8 @@ sharded_groups:
         depends_on: [build-aarch64-llvm-22-stage2, build-aarch64-llvm-22-rustdoc]
         queue: linux-arm64-large
         env:
-          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
           RESTORE_STAGE_ARTIFACT: "aarch64-llvm-22-stage2,aarch64-llvm-22-rustdoc"
         x_test:
           stage: 2
@@ -295,7 +298,8 @@ sharded_groups:
         depends_on: [build-aarch64-llvm-22-stage2, build-aarch64-llvm-22-rustdoc]
         queue: linux-arm64-large
         env:
-          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
           RESTORE_STAGE_ARTIFACT: "aarch64-llvm-22-stage2,aarch64-llvm-22-rustdoc"
         x_test:
           stage: 2
@@ -366,7 +370,8 @@ sharded_groups:
         depends_on: [build-aarch64-llvm-22-stage2, build-aarch64-llvm-22-rustdoc]
         queue: linux-arm64-large
         env:
-          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
           RESTORE_STAGE_ARTIFACT: "aarch64-llvm-22-stage2,aarch64-llvm-22-rustdoc"
         x_test:
           stage: 2
@@ -387,7 +392,8 @@ sharded_groups:
         depends_on: [build-aarch64-llvm-22-stage2, build-aarch64-llvm-22-rustdoc]
         queue: linux-arm64-large
         env:
-          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
           RESTORE_STAGE_ARTIFACT: "aarch64-llvm-22-stage2,aarch64-llvm-22-rustdoc"
         x_test:
           stage: 2
