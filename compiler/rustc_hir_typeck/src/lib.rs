@@ -733,8 +733,8 @@ pub fn provide(providers: &mut Providers) {
         method_autoderef_steps: method::probe::method_autoderef_steps,
         typeck_root,
         used_trait_imports,
-        check_transmutes: intrinsicck::check_transmutes,
         check_offloads: intrinsicck::check_offloads,
+        check_transmutes: intrinsicck::check_transmutes,
         ..*providers
     };
 }
