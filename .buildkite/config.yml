@@ -281,7 +281,7 @@ sharded_groups:
               - library
               - error-index
               - compiler-builtins
-              - intrinsic-test
+              - stdarch-intrinsic-test
             skip_prefixes: ["tests/"]
             skip_exact: [bootstrap-py, tidyselftest, stdarch-gen-check]
 
