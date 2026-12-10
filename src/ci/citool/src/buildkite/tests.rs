@@ -87,7 +87,6 @@ fn real_pr_pipeline_emits_valid_static_dag() {
     assert!(set1_other.contains("--skip tidy --skip compiler --skip src --skip library"));
     assert!(set1_other.contains("--skip stdarch-intrinsic-test"));
     assert!(set1_other.contains("--skip tests/ui"));
-    assert!(set1_other.contains("--skip tests/rustdoc-js-std"));
     assert!(set1_other.contains("--skip tests/run-make-cargo"));
     assert!(set1_other.contains("--skip tidyselftest"));
 
@@ -97,6 +96,7 @@ fn real_pr_pipeline_emits_valid_static_dag() {
             .contains("--skip tidy --skip tests --skip library --skip compiler --skip error-index")
     );
     assert!(set2_misc.contains("--skip src/bootstrap"));
+    assert!(set2_misc.contains("--skip src/tools/linkchecker"));
     assert!(set2_misc.contains("--skip src/tools/rust-analyzer"));
     assert!(!set2_misc.contains("--skip src/librustdoc"));
     assert!(!set2_misc.contains("--skip tests/ui"));

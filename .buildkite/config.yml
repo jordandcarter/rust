@@ -356,7 +356,7 @@ sharded_groups:
           stage: 2
           keep_stage: stage2
           targets:
-            - tests/rustdoc-js-std
+            - src/tools/linkchecker
             - src/tools/error_index_generator
             - src/doc/rustdoc
             - src/doc/unstable-book
@@ -369,7 +369,7 @@ sharded_groups:
         label: ":arm: test-aarch64-gnu-llvm-22 (set2: catch-all)"
         from_job: test-aarch64-gnu-llvm-22-2
         depends_on: [build-aarch64-llvm-22-stage2]
-        queue: linux-arm64-large
+        queue: linux-arm64-medium
         env:
           SKIP_SUBMODULES: src/gcc
           SPARSE_LLVM_COMPILER_RT: "1"
