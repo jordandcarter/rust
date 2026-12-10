@@ -151,7 +151,7 @@ steps:
     key: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-xl
+      queue: linux-arm64-xxl
     cache: *cache-arm64-build
     env:
       CI_JOB_NAME: build-aarch64-llvm-22
