@@ -31,7 +31,7 @@ if [ ! -x "${cached_bin}" ]; then
   fi
 
   CARGO_INCREMENTAL=0 cargo test \
-    --manifest-path "${root_dir}/src/ci/citool/Cargo.toml" --locked --lib
+    --manifest-path "${root_dir}/src/ci/citool/Cargo.toml" --locked --bins
   CARGO_INCREMENTAL=0 cargo build \
     --manifest-path "${root_dir}/src/ci/citool/Cargo.toml" --locked
 
