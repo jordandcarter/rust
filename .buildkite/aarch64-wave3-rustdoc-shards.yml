@@ -76,7 +76,7 @@ steps:
         ../x.py --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        test library
+        test library --skip library/stdarch/crates/stdarch-verify
 
   - label: ":arm: test-aarch64-gnu-llvm-22 (set2: docs & linkcheck)"
     key: test-aarch64-llvm-22-set2-docs

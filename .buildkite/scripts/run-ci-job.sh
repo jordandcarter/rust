@@ -23,6 +23,20 @@ fi
 
 echo "--- :git: Checkout submodules (cached)"
 t_sub0=$(date +%s)
+zstd_pid=""
+if [ -n "${SAVE_STAGE_ARTIFACT:-}${RESTORE_STAGE_ARTIFACT:-}${MID_STAGE_CHECKPOINTS:-}" ] && ! command -v zstd >/dev/null 2>&1; then
+  (apt-get update -qq && apt-get install -y -qq zstd >/dev/null 2>&1) &
+  zstd_pid=$!
+fi
+ensure_zstd() {
+  if [ -n "${zstd_pid:-}" ]; then
+    wait "${zstd_pid}" || true
+    zstd_pid=""
+  fi
+  if ! command -v zstd >/dev/null 2>&1; then
+    apt-get update -qq && apt-get install -y -qq zstd >/dev/null
+  fi
+}
 git config --global core.autocrlf false
 git config --global --add safe.directory "${root_dir}"
 git config --global --add safe.directory '*'
@@ -34,47 +48,56 @@ fi
 src/ci/scripts/verify-line-endings.sh
 src/ci/scripts/verify-stable-version-number.sh
 # Normalize source file mtimes ONLY for prebuilt bootstrap & stage1/stage2 tool crates
-# (and optionally compiler/library for out-of-band stage2 codegen backend builds) to HEAD
-# commit timestamp, and refresh git indexes so /checkout stays clean for download-ci-llvm and sccache.
-if [ -n "${SAVE_STAGE_ARTIFACT:-}${RESTORE_STAGE_ARTIFACT:-}" ]; then
+# (and optionally compiler/library for out-of-band stage2 codegen backend builds),
+# pinning exact-key cached inputs to a fixed timestamp and stage tools to HEAD's timestamp,
+# then refresh git indexes so /checkout stays clean for download-ci-llvm and sccache.
+if [ -n "${SAVE_STAGE_ARTIFACT:-}${RESTORE_STAGE_ARTIFACT:-}${PREBUILT_CACHE_NAME:-}" ]; then
   python3 - "${root_dir}" "${NORMALIZE_COMPILER_MTIMES:-0}" <<'PY'
 import os, subprocess, sys
 root = sys.argv[1]
 norm_compiler = sys.argv[2] == "1"
-ts = int(subprocess.check_output(["git", "-C", root, "show", "-s", "--format=%ct", "HEAD"]).strip())
-paths = [
+head_ts = int(subprocess.check_output(["git", "-C", root, "show", "-s", "--format=%ct", "HEAD"]).strip())
+fixed_ts = 1767225600  # 2026-01-01T00:00:00Z for exact-key cached bootstrap/stage1-tool inputs
+fixed_paths = [
     "src/stage0",
     "src/etc",
     "src/bootstrap",
     "src/build_helper",
     "src/shim_utils",
+    "src/tools/wasm-component-ld",
+    "src/tools/llvm-bitcode-linker",
+    "Cargo.toml",
+    "Cargo.lock",
+]
+head_paths = [
     "src/librustdoc",
     "src/tools/rustdoc",
     "src/rustdoc-json-types",
-    "src/tools/wasm-component-ld",
-    "src/tools/llvm-bitcode-linker",
     "src/tools/cargo",
 ]
 if norm_compiler:
-    paths.extend(["compiler", "library", "tests/ui/attributes/doc_examples"])
-for rel in paths:
-    top = os.path.join(root, rel)
-    if os.path.isfile(top):
-        try:
-            os.utime(top, (ts, ts), follow_symlinks=False)
-        except OSError:
-            pass
-        continue
-    if not os.path.isdir(top):
-        continue
-    for dirpath, dirnames, filenames in os.walk(top):
-        dirnames[:] = [d for d in dirnames if d != ".git"]
-        for fn in filenames:
-            p = os.path.join(dirpath, fn)
+    head_paths.extend(["compiler", "library", "tests/ui/attributes/doc_examples"])
+def set_mtimes(rel_list, ts):
+    for rel in rel_list:
+        top = os.path.join(root, rel)
+        if os.path.isfile(top):
             try:
-                os.utime(p, (ts, ts), follow_symlinks=False)
+                os.utime(top, (ts, ts), follow_symlinks=False)
             except OSError:
                 pass
+            continue
+        if not os.path.isdir(top):
+            continue
+        for dirpath, dirnames, filenames in os.walk(top):
+            dirnames[:] = [d for d in dirnames if d != ".git"]
+            for fn in filenames:
+                p = os.path.join(dirpath, fn)
+                try:
+                    os.utime(p, (ts, ts), follow_symlinks=False)
+                except OSError:
+                    pass
+set_mtimes(fixed_paths, fixed_ts)
+set_mtimes(head_paths, head_ts)
 PY
   git -C "${root_dir}" update-index -q --refresh || true
   if [ -d "${root_dir}/src/tools/cargo/.git" ] || [ -f "${root_dir}/src/tools/cargo/.git" ]; then
@@ -135,9 +158,7 @@ t_art0=$(date +%s)
 restore_in_tmpfs=0
 if [ -n "${RESTORE_STAGE_ARTIFACT:-}" ]; then
   echo "--- :package: Restoring stage artifact(s) ${RESTORE_STAGE_ARTIFACT}"
-  if ! command -v zstd >/dev/null 2>&1; then
-    apt-get update -qq && apt-get install -y -qq zstd >/dev/null
-  fi
+  ensure_zstd
   IFS=',' read -ra _restore_arts <<< "${RESTORE_STAGE_ARTIFACT}"
   # On 60GB+ SAVE_STAGE_ARTIFACT builds (e.g. stage2 on 16c), unpack directly into tmpfs inside container
   if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 60 ] && [ -n "${SAVE_STAGE_ARTIFACT:-}" ]; then
@@ -224,6 +245,28 @@ else
   )
 fi
 
+if [ -n "${PREBUILT_CACHE_NAME:-}" ]; then
+  rm -rf /tmp/bk-prebuilt
+  mkdir -p /tmp/bk-prebuilt
+  PREBUILT_KEY="$({
+    echo "${cksum:-}"
+    git -C "${root_dir}" rev-parse \
+      HEAD:src/stage0 HEAD:src/bootstrap HEAD:src/build_helper \
+      HEAD:src/shim_utils HEAD:src/etc HEAD:src/tools/wasm-component-ld \
+      HEAD:src/tools/llvm-bitcode-linker HEAD:Cargo.lock HEAD:Cargo.toml \
+      HEAD:src/ci/run.sh HEAD:.buildkite/scripts/run-ci-job.sh
+    echo "${CI_JOB_NAME} ${CODEGEN_BACKENDS:-} ${LLVM_VERSION:-}"
+  } | sha256sum | cut -d' ' -f1)"
+  export PREBUILT_KEY
+  echo "--- :package: Restoring Buildkite prebuilt cache ${PREBUILT_CACHE_NAME}"
+  buildkite-agent cache restore --name "${PREBUILT_CACHE_NAME}"
+  mkdir -p /tmp/bk-prebuilt
+  extra_args+=(--volume /tmp/bk-prebuilt:/prebuilt-cache)
+  if [ ! -f /tmp/bk-prebuilt/prebuilt.tar ]; then
+    extra_args+=(--env SAVE_PREBUILT_IN_CONTAINER=1)
+  fi
+fi
+
 if [ "${ENABLE_GCC_CODEGEN:-}" = "1" ]; then
   extra_args+=(--env ENABLE_GCC_CODEGEN=1 --env GCC_EXEC_PREFIX=/usr/lib/gcc/)
 fi
@@ -266,6 +309,11 @@ if [ -f /sccache-cache/sccache.tar ] && [ -d /sccache ]; then
   tar -xf /sccache-cache/sccache.tar -C /sccache
   rm -f /sccache-cache/sccache.tar
 fi
+if [ -f /prebuilt-cache/prebuilt.tar ]; then
+  echo "Extracting restored prebuilt archive into /checkout/obj..."
+  tar -xf /prebuilt-cache/prebuilt.tar -C /checkout/obj
+  rm -f /prebuilt-cache/prebuilt.tar
+fi
 if [ -n "${RESTORE_STAGE_ARTIFACTS_IN_CONTAINER:-}" ]; then
   IFS="," read -ra _in_arts <<< "${RESTORE_STAGE_ARTIFACTS_IN_CONTAINER}"
   for _a in "${_in_arts[@]}"; do
@@ -283,7 +331,7 @@ for d in /cargo /bootstrap-cache /sccache; do
 done
 df -h /checkout/obj /bootstrap-cache /cargo 2>/dev/null || true
 export RUST_CONFIGURE_ARGS="${RUST_CONFIGURE_ARGS:-} --set build.bootstrap-cache-path=/bootstrap-cache"
-if [ -n "${SAVE_STAGE_ARTIFACT_IN_CONTAINER:-}" ] || [ "${SAVE_SCCACHE_IN_CONTAINER:-0}" = "1" ]; then
+if [ -n "${SAVE_STAGE_ARTIFACT_IN_CONTAINER:-}" ] || [ "${SAVE_SCCACHE_IN_CONTAINER:-0}" = "1" ] || [ "${SAVE_PREBUILT_IN_CONTAINER:-0}" = "1" ]; then
   /checkout/src/ci/run.sh
   if [ -n "${SAVE_STAGE_ARTIFACT_IN_CONTAINER:-}" ]; then
     du -sh /checkout/obj/build || true
@@ -301,7 +349,19 @@ if [ -n "${SAVE_STAGE_ARTIFACT_IN_CONTAINER:-}" ] || [ "${SAVE_SCCACHE_IN_CONTAI
     if [ "${_sc_mb:-0}" -ge 20 ]; then
       tar -cf /sccache-cache/sccache.tar -C /sccache .
       chmod 0644 /sccache-cache/sccache.tar
-      chown "$(stat -c '%u:%g' /sccache-cache)" /sccache-cache/sccache.tar 2>/dev/null || true
+      chown "$(stat -c %u:%g /sccache-cache)" /sccache-cache/sccache.tar 2>/dev/null || true
+    fi
+  fi
+  if [ "${SAVE_PREBUILT_IN_CONTAINER:-0}" = "1" ] && [ -d /checkout/obj/build ]; then
+    _ht="$(uname -m)-unknown-linux-gnu"
+    _pb_paths=()
+    for _p in "build/${_ht}/stage0" "build/bootstrap/debug" "build/${_ht}/bootstrap-tools"; do
+      [ -e "/checkout/obj/${_p}" ] && _pb_paths+=("${_p}")
+    done
+    if [ "${#_pb_paths[@]}" -eq 3 ]; then
+      tar --exclude="*/incremental" -cf /prebuilt-cache/prebuilt.tar -C /checkout/obj "${_pb_paths[@]}"
+      chmod 0644 /prebuilt-cache/prebuilt.tar
+      chown "$(stat -c %u:%g /prebuilt-cache)" /prebuilt-cache/prebuilt.tar 2>/dev/null || true
     fi
   fi
 else
@@ -315,9 +375,7 @@ if [ -z "${_mid_specs}" ] && [ -n "${MID_STAGE_ARTIFACT:-}" ]; then
   _mid_specs="${MID_STAGE_ARTIFACT}:${MID_STAGE_PIPELINE:-}"
 fi
 if [ -n "${_mid_specs}" ]; then
-  if ! command -v zstd >/dev/null 2>&1; then
-    apt-get update -qq && apt-get install -y -qq zstd >/dev/null
-  fi
+  ensure_zstd
   mkdir -p /tmp/stage-out
   rm -f /tmp/stage-out/.done
   IFS=',' read -ra _mid_list <<< "${_mid_specs}"
@@ -390,9 +448,7 @@ t_run1=$(date +%s)
 t_save0=$(date +%s)
 if [ -n "${SAVE_STAGE_ARTIFACT:-}" ]; then
   echo "--- :package: Packing and uploading stage artifact ${SAVE_STAGE_ARTIFACT}"
-  if ! command -v zstd >/dev/null 2>&1; then
-    apt-get update -qq && apt-get install -y -qq zstd >/dev/null
-  fi
+  ensure_zstd
   if [ "${stage_in_tmpfs}" = "1" ]; then
     zstd -T0 -1 --rm "/tmp/stage-out/${SAVE_STAGE_ARTIFACT}.tar" -o "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"
   else
@@ -421,6 +477,12 @@ if [ -n "${SCCACHE_CACHE_NAME:-}" ] && [ -f /tmp/bk-sccache/sccache.tar ]; then
   ls -lh /tmp/bk-sccache/sccache.tar
   buildkite-agent cache save --name "${SCCACHE_CACHE_NAME}"
   rm -rf /tmp/bk-sccache
+fi
+if [ -n "${PREBUILT_CACHE_NAME:-}" ] && [ -f /tmp/bk-prebuilt/prebuilt.tar ]; then
+  echo "--- :package: Saving Buildkite prebuilt cache ${PREBUILT_CACHE_NAME}"
+  ls -lh /tmp/bk-prebuilt/prebuilt.tar
+  buildkite-agent cache save --name "${PREBUILT_CACHE_NAME}"
+  rm -rf /tmp/bk-prebuilt
 fi
 t_save1=$(date +%s)
 

@@ -50,30 +50,19 @@ steps:
         reuse --include-submodules lint &&
         python3 ../x.py test collect-license-metadata
 
-  - label: ":rust: test-pr-check-1 (i686-windows-gnu)"
-    key: test-pr-check-1-win-gnu
+  - label: ":rust: test-pr-check-1 (win-gnu & tier-1 std)"
+    key: test-pr-check-1-cross
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
       queue: linux-medium
     cache: *cache-amd64
     env:
-      CI_JOB_NAME: test-pr-check-1-win-gnu
+      CI_JOB_NAME: test-pr-check-1-cross
       IMAGE: test-pr-check-1
       SKIP_SUBMODULES: src/gcc
+      SPARSE_LLVM_COMPILER_RT: "1"
       CUSTOM_SCRIPT: >-
-        python3 ../x.py check --target=i686-pc-windows-gnu --host=i686-pc-windows-gnu
-
-  - label: ":rust: test-pr-check-1 (tier-1 std)"
-    key: test-pr-check-1-tier1-std
-    command: ".buildkite/scripts/run-ci-job.sh"
-    agents:
-      queue: linux-medium
-    cache: *cache-amd64
-    env:
-      CI_JOB_NAME: test-pr-check-1-tier1-std
-      IMAGE: test-pr-check-1
-      SKIP_SUBMODULES: src/gcc
-      CUSTOM_SCRIPT: >-
+        python3 ../x.py check --target=i686-pc-windows-gnu --host=i686-pc-windows-gnu &&
         python3 ../x.py check --set build.optimized-compiler-builtins=false
         core alloc std
         --target=aarch64-unknown-linux-gnu,i686-pc-windows-msvc,i686-unknown-linux-gnu,x86_64-apple-darwin,x86_64-pc-windows-gnu,x86_64-pc-windows-msvc
@@ -91,23 +80,24 @@ steps:
       CI_JOB_NAME: test-pr-check-2
       IMAGE: test-pr-check-2
       SKIP_SUBMODULES: src/gcc
+      SPARSE_LLVM_COMPILER_RT: "1"
 
   # ---------------------------------------------------------------------------
-  # 3. test-tidy (4c)
+  # 3. test-tidy (2c)
   # ---------------------------------------------------------------------------
   - label: ":rust: test-tidy"
     key: test-tidy
     command: ".buildkite/scripts/run-ci-job.sh"
     soft_fail: true
     agents:
-      queue: linux-medium
+      queue: linux-small
     cache: *cache-amd64
     env:
       CI_JOB_NAME: test-tidy
       SKIP_SUBMODULES: src/gcc
 
   # ---------------------------------------------------------------------------
-  # 4. test-x86_64-gnu-llvm-22 (8c + 20g tmpfs)
+  # 4. test-x86_64-gnu-llvm-22 (4c)
   # ---------------------------------------------------------------------------
   - label: ":rust: test-x86_64-gnu-llvm-22"
     key: test-x86_64-gnu-llvm-22
@@ -118,16 +108,17 @@ steps:
     env:
       CI_JOB_NAME: test-x86_64-gnu-llvm-22
       ENABLE_GCC_CODEGEN: "1"
+      SPARSE_LLVM_COMPILER_RT: "1"
       DOCKER_SCRIPT: x86_64-gnu-llvm.sh
 
   # ---------------------------------------------------------------------------
   # 5 & 6. test-aarch64-gnu-llvm-22-1 & -2
-  # Two-wave ARM64 DAG (all 74/74 upstream ARM test identities):
-  #   Wave 0 (t=0): run stage0/bootstrap-only tests on 4c (incl. src/bootstrap & bootstrap-py)
-  #   Wave 1: build stage1 (compiler + library + stage1 rustdoc) once on 16c (~7.5m warm)
-  #   Wave 2: in parallel after stage1, build stage2 (+ stage2 rustdoc) on 16c (~19m)
-  #           and run set2: compiler tests on 8c (only needs stage1; off critical path)
-  #   Wave 3: 7 balanced disjoint shards using prebuilt stage1/2 rustdoc (0.4s freshness hit)
+  # Multi-wave ARM64 DAG (all 74/74 upstream ARM test identities):
+  #   Wave 0 (t=0): stage0/bootstrap-only tests + stdarch-verify on 4c
+  #   Wave 1: stage1 + stage2 wcl/lbl on 16c (exact-key prebuilt + sccache)
+  #   Wave 2: stage2 library on 16c, parallel set2: compiler (8c) + stage2 cargo (4c)
+  #   Wave 3a (before rustdoc): set1: ui+compiletest (16c), set2: ra (8c), cranelift (8c)
+  #   Wave 3b (after rustdoc): set1: lib, other, cargo, set2: docs, misc (8c)
   # ---------------------------------------------------------------------------
   - label: ":arm: test-aarch64-gnu-llvm-22 (bootstrap & stage0)"
     key: test-aarch64-llvm-22-stage0
@@ -143,6 +134,7 @@ steps:
       CUSTOM_SCRIPT: >-
         ../x.py --stage 2 test
         src/bootstrap bootstrap-py tidyselftest stdarch-gen-check
+        library/stdarch/crates/stdarch-verify
         src/tools/coverage-dump src/tools/jsondoclint
         src/tools/replace-version-placeholder src/tools/remote-test-client
         src/tools/rust-installer
@@ -151,7 +143,7 @@ steps:
     key: build-aarch64-llvm-22
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-xxl
+      queue: linux-arm64-xl
     cache: *cache-arm64-build
     env:
       CI_JOB_NAME: build-aarch64-llvm-22
@@ -162,6 +154,7 @@ steps:
       SCCACHE_CACHE_SIZE: "1G"
       BUILDKITE_AGENT_CACHE_REGISTRY: "rust-sccache"
       SCCACHE_CACHE_NAME: "aarch64_sccache"
+      PREBUILT_CACHE_NAME: "aarch64_prebuilt"
       SKIP_SUBMODULES: src/gcc
       SPARSE_LLVM_COMPILER_RT: "1"
       NORMALIZE_COMPILER_MTIMES: "1"
@@ -201,6 +194,7 @@ steps:
       CI_JOB_NAME: build-x86_64-tools
       IMAGE: test-x86_64-gnu-tools
       SKIP_SUBMODULES: src/gcc
+      SPARSE_LLVM_COMPILER_RT: "1"
       SAVE_STAGE_ARTIFACT: x86_64-tools-stage2
       CUSTOM_SCRIPT: >-
         python3 ../x.py build --stage 2 compiler library
@@ -216,6 +210,7 @@ steps:
       CI_JOB_NAME: test-x86_64-tools-suite
       IMAGE: test-x86_64-gnu-tools
       SKIP_SUBMODULES: src/gcc
+      SPARSE_LLVM_COMPILER_RT: "1"
       RESTORE_STAGE_ARTIFACT: x86_64-tools-stage2
       CUSTOM_SCRIPT: >-
         set +e;
@@ -232,19 +227,20 @@ steps:
         grep --fixed-strings 'test result: ok. 1 passed; 0 failed; 0 ignored;')
 
   # ---------------------------------------------------------------------------
-  # 8. test-x86_64-gnu-miri (8c + 20g tmpfs)
+  # 8. test-x86_64-gnu-miri (4c)
   # ---------------------------------------------------------------------------
   - label: ":rust: test-x86_64-gnu-miri"
     key: test-x86_64-gnu-miri
     depends_on: build-x86_64-tools
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-large
+      queue: linux-medium
     cache: *cache-amd64
     env:
       CI_JOB_NAME: test-x86_64-gnu-miri
       IMAGE: test-x86_64-gnu-miri
       SKIP_SUBMODULES: src/gcc
+      SPARSE_LLVM_COMPILER_RT: "1"
       RESTORE_STAGE_ARTIFACT: x86_64-tools-stage2
       CUSTOM_SCRIPT: >-
         python3 ../x.py --keep-stage 0 --keep-stage 1 --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2 test --stage 2 miri cargo-miri priroda &&
@@ -268,6 +264,7 @@ steps:
     env:
       CI_JOB_NAME: test-x86_64-gnu-gcc
       CODEGEN_BACKENDS: llvm,gcc
+      SPARSE_LLVM_COMPILER_RT: "1"
 
   # ---------------------------------------------------------------------------
   # 10. test-x86_64-gnu-gcc-core-tests (4c)
@@ -281,6 +278,7 @@ steps:
     env:
       CI_JOB_NAME: test-x86_64-gnu-gcc-core-tests
       CODEGEN_BACKENDS: gcc
+      SPARSE_LLVM_COMPILER_RT: "1"
 
   # ---------------------------------------------------------------------------
   # 11. test-x86_64-gnu-next-trait-solver-polonius (8c + 20g tmpfs)
@@ -295,3 +293,4 @@ steps:
       CI_JOB_NAME: test-x86_64-gnu-next-trait-solver-polonius
       CODEGEN_BACKENDS: llvm
       SKIP_SUBMODULES: src/gcc
+      SPARSE_LLVM_COMPILER_RT: "1"

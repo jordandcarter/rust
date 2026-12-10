@@ -37,7 +37,7 @@ steps:
     depends_on: []
     command: ".buildkite/scripts/run-ci-job.sh"
     agents:
-      queue: linux-arm64-large
+      queue: linux-arm64-medium
     cache:
       name: rust-ci-arm64-v1
       size: 64g
