@@ -76,35 +76,6 @@ job_overrides:
 # Static `depends_on:` sharding for heavy jobs.
 # Every job in `replaces` and `from_job` is validated against `jobs.yml`.
 sharded_groups:
-  - name: pr-check-1
-    replaces: [test-pr-check-1]
-    steps:
-      - key: test-pr-check-1-host
-        label: ":rust: test-pr-check-1 (host & reuse)"
-        from_job: test-pr-check-1
-        queue: linux-medium
-        script: >-
-          python3 ../x.py check bootstrap bump-stage0 compiletest coverage-dump
-          linkchecker run-make-support rustdoc-gui-test tidy &&
-          /scripts/check-default-config-profiles.sh &&
-          python3 ../x.py build src/tools/build-manifest &&
-          /scripts/validate-toolstate.sh &&
-          reuse --include-submodules lint &&
-          python3 ../x.py test collect-license-metadata
-
-      - key: test-pr-check-1-cross
-        label: ":rust: test-pr-check-1 (win-gnu & tier-1 std)"
-        from_job: test-pr-check-1
-        queue: linux-medium
-        env:
-          SKIP_SUBMODULES: src/gcc
-          SPARSE_LLVM_COMPILER_RT: "1"
-        script: >-
-          python3 ../x.py check --target=i686-pc-windows-gnu --host=i686-pc-windows-gnu &&
-          python3 ../x.py check --set build.optimized-compiler-builtins=false
-          core alloc std
-          --target=aarch64-unknown-linux-gnu,i686-pc-windows-msvc,i686-unknown-linux-gnu,x86_64-apple-darwin,x86_64-pc-windows-gnu,x86_64-pc-windows-msvc
-
   - name: x86_64-tools-and-miri
     replaces: [test-x86_64-gnu-tools, test-x86_64-gnu-miri]
     steps:
@@ -178,14 +149,15 @@ sharded_groups:
             - bootstrap-py
             - tidyselftest
             - stdarch-gen-check
+            - library/stdarch/crates/stdarch-verify
             - src/tools/coverage-dump
             - src/tools/jsondoclint
             - src/tools/replace-version-placeholder
             - src/tools/remote-test-client
             - src/tools/rust-installer
 
-      - key: build-aarch64-llvm-22
-        label: ":arm: build-aarch64-gnu-llvm-22 (stage 1 + 2)"
+      - key: build-aarch64-llvm-22-stage1
+        label: ":arm: build-aarch64-gnu-llvm-22 (stage 1)"
         from_job: test-aarch64-gnu-llvm-22-1
         queue: linux-arm64-xl
         cache: arm64_build
@@ -198,17 +170,53 @@ sharded_groups:
           SKIP_SUBMODULES: src/gcc
           SPARSE_LLVM_COMPILER_RT: "1"
           NORMALIZE_COMPILER_MTIMES: "1"
-          SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+          SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage1
         script: >-
           ../x.py build --stage 1 library rustdoc &&
           ../x.py build --stage 2
           --keep-stage 0 --keep-stage-std 0 --keep-stage-std 1
+          src/tools/wasm-component-ld src/tools/llvm-bitcode-linker
+
+      - key: build-aarch64-llvm-22-stage2
+        label: ":arm: build-aarch64-gnu-llvm-22 (stage 2)"
+        from_job: test-aarch64-gnu-llvm-22-1
+        depends_on: [build-aarch64-llvm-22-stage1]
+        queue: linux-arm64-xl
+        cache: arm64_build
+        env:
+          CODEGEN_BACKENDS: llvm
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
+          NORMALIZE_COMPILER_MTIMES: "1"
+          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage1
+          SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+        script: >-
+          ../x.py build --stage 2
+          --keep-stage 0 --keep-stage-std 0 --keep-stage-std 1
           library rustdoc
+
+      - key: build-aarch64-llvm-22-cargo
+        label: ":arm: build-aarch64-gnu-llvm-22 (stage 2 cargo)"
+        from_job: test-aarch64-gnu-llvm-22-1
+        depends_on: [build-aarch64-llvm-22-stage1]
+        queue: linux-arm64-large
+        env:
+          CODEGEN_BACKENDS: llvm
+          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage1
+          SAVE_STAGE_ARTIFACT: aarch64-llvm-22-cargo
+          SAVE_STAGE_ARTIFACT_PATHS: >-
+            build/aarch64-unknown-linux-gnu/stage2-tools
+            build/aarch64-unknown-linux-gnu/stage2-tools-bin
+        script: >-
+          ../x.py build --stage 2
+          --keep-stage 0 --keep-stage-std 0 --keep-stage-std 1
+          src/tools/cargo
 
       - key: test-aarch64-llvm-22-set1-ui
         label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui & compiletest)"
         from_job: test-aarch64-gnu-llvm-22-1
-        depends_on: [build-aarch64-llvm-22]
+        depends_on: [build-aarch64-llvm-22-stage2]
         queue: linux-arm64-xl
         env:
           SKIP_SUBMODULES: "src/llvm-project,src/gcc"
@@ -233,12 +241,12 @@ sharded_groups:
       - key: test-aarch64-llvm-22-set1-cargo
         label: ":arm: test-aarch64-gnu-llvm-22 (set1: run-make-cargo)"
         from_job: test-aarch64-gnu-llvm-22-1
-        depends_on: [build-aarch64-llvm-22]
+        depends_on: [build-aarch64-llvm-22-stage2, build-aarch64-llvm-22-cargo]
         queue: linux-arm64-large
         env:
           CODEGEN_BACKENDS: llvm
           SKIP_SUBMODULES: "src/llvm-project,src/gcc"
-          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+          RESTORE_STAGE_ARTIFACT: "aarch64-llvm-22-stage2,aarch64-llvm-22-cargo"
           USE_TMPFS_TMPDIR: "1"
         x_test:
           stage: 2
@@ -249,7 +257,7 @@ sharded_groups:
       - key: test-aarch64-llvm-22-set1-lib
         label: ":arm: test-aarch64-gnu-llvm-22 (set1: library)"
         from_job: test-aarch64-gnu-llvm-22-1
-        depends_on: [build-aarch64-llvm-22]
+        depends_on: [build-aarch64-llvm-22-stage2]
         queue: linux-arm64-large
         env:
           SKIP_SUBMODULES: src/gcc
@@ -260,12 +268,14 @@ sharded_groups:
           keep_stage: stage2
           targets:
             - library
+          skip:
+            - library/stdarch/crates/stdarch-verify
 
       - key: test-aarch64-llvm-22-set1-other
         label: ":arm: test-aarch64-gnu-llvm-22 (set1: catch-all)"
         from_job: test-aarch64-gnu-llvm-22-1
-        depends_on: [build-aarch64-llvm-22]
-        queue: linux-arm64-large
+        depends_on: [build-aarch64-llvm-22-stage2]
+        queue: linux-arm64-medium
         env:
           SKIP_SUBMODULES: src/gcc
           SPARSE_LLVM_COMPILER_RT: "1"
@@ -288,8 +298,8 @@ sharded_groups:
       - key: test-aarch64-llvm-22-set2-compiler
         label: ":arm: test-aarch64-gnu-llvm-22 (set2: compiler)"
         from_job: test-aarch64-gnu-llvm-22-2
-        depends_on: [build-aarch64-llvm-22]
-        queue: linux-arm64-large
+        depends_on: [build-aarch64-llvm-22-stage2]
+        queue: linux-arm64-medium
         env:
           CODEGEN_BACKENDS: llvm
           SKIP_SUBMODULES: "src/llvm-project,src/gcc"
@@ -307,8 +317,8 @@ sharded_groups:
       - key: test-aarch64-llvm-22-set2-cranelift
         label: ":arm: test-aarch64-gnu-llvm-22 (set2: cranelift)"
         from_job: test-aarch64-gnu-llvm-22-2
-        depends_on: [build-aarch64-llvm-22]
-        queue: linux-arm64-large
+        depends_on: [build-aarch64-llvm-22-stage2]
+        queue: linux-arm64-medium
         env:
           SKIP_SUBMODULES: "src/llvm-project,src/gcc"
           NORMALIZE_COMPILER_MTIMES: "1"
@@ -322,8 +332,8 @@ sharded_groups:
       - key: test-aarch64-llvm-22-set2-ra
         label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer)"
         from_job: test-aarch64-gnu-llvm-22-2
-        depends_on: [build-aarch64-llvm-22]
-        queue: linux-arm64-large
+        depends_on: [build-aarch64-llvm-22-stage2]
+        queue: linux-arm64-xl
         env:
           SKIP_SUBMODULES: "src/llvm-project,src/gcc"
           RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
@@ -336,7 +346,7 @@ sharded_groups:
       - key: test-aarch64-llvm-22-set2-docs
         label: ":arm: test-aarch64-gnu-llvm-22 (set2: docs & rustdoc)"
         from_job: test-aarch64-gnu-llvm-22-2
-        depends_on: [build-aarch64-llvm-22]
+        depends_on: [build-aarch64-llvm-22-stage2]
         queue: linux-arm64-large
         env:
           SKIP_SUBMODULES: src/gcc
@@ -346,7 +356,7 @@ sharded_groups:
           stage: 2
           keep_stage: stage2
           targets:
-            - src/librustdoc
+            - tests/rustdoc-js-std
             - src/tools/linkchecker
             - src/tools/error_index_generator
             - src/doc/rustdoc
@@ -359,7 +369,7 @@ sharded_groups:
       - key: test-aarch64-llvm-22-set2-misc
         label: ":arm: test-aarch64-gnu-llvm-22 (set2: catch-all)"
         from_job: test-aarch64-gnu-llvm-22-2
-        depends_on: [build-aarch64-llvm-22]
+        depends_on: [build-aarch64-llvm-22-stage2]
         queue: linux-arm64-large
         env:
           SKIP_SUBMODULES: src/gcc

@@ -145,15 +145,29 @@ else
 fi
 mkdir -p "${cargo_home}" "${bootstrap_cache}"
 
-# Restore prebuilt stage artifact if requested
+# Restore prebuilt stage artifact(s) if requested (comma-separated list)
 t_art0=$(date +%s)
+restore_in_tmpfs=0
 if [ -n "${RESTORE_STAGE_ARTIFACT:-}" ]; then
-  echo "--- :package: Restoring stage artifact ${RESTORE_STAGE_ARTIFACT}"
+  echo "--- :package: Restoring stage artifact(s) ${RESTORE_STAGE_ARTIFACT}"
   ensure_zstd
-  rm -f "/tmp/${RESTORE_STAGE_ARTIFACT}.tar.zst"
-  buildkite-agent artifact download "${RESTORE_STAGE_ARTIFACT}.tar.zst" /tmp/
-  tar -I 'zstd -T0 -d' -xf "/tmp/${RESTORE_STAGE_ARTIFACT}.tar.zst" -C "${objdir}"
-  rm -f "/tmp/${RESTORE_STAGE_ARTIFACT}.tar.zst"
+  IFS=',' read -ra _restore_arts <<< "${RESTORE_STAGE_ARTIFACT}"
+  if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 60 ] && [ -n "${SAVE_STAGE_ARTIFACT:-}" ]; then
+    restore_in_tmpfs=1
+    mkdir -p /tmp/stage-in
+    for _art in "${_restore_arts[@]}"; do
+      rm -f "/tmp/stage-in/${_art}.tar.zst" "/tmp/stage-in/${_art}.tar"
+      buildkite-agent artifact download "${_art}.tar.zst" /tmp/stage-in/
+      zstd -T0 -d --rm "/tmp/stage-in/${_art}.tar.zst" -o "/tmp/stage-in/${_art}.tar"
+    done
+  else
+    for _art in "${_restore_arts[@]}"; do
+      rm -f "/tmp/${_art}.tar.zst"
+      buildkite-agent artifact download "${_art}.tar.zst" /tmp/
+      tar -I 'zstd -T0 -d' -xf "/tmp/${_art}.tar.zst" -C "${objdir}"
+      rm -f "/tmp/${_art}.tar.zst"
+    done
+  fi
 fi
 t_art1=$(date +%s)
 
@@ -162,8 +176,8 @@ t_run0=$(date +%s)
 
 extra_args=()
 stage_in_tmpfs=0
-# Use native Docker tmpfs on 28GB+ builders, and tmpfs for test/doc dirs on 28GB+ consumers
-if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 28 ] && [ -z "${RESTORE_STAGE_ARTIFACT:-}" ]; then
+# Use native Docker tmpfs on 28GB+ builders (and 60GB+ restore+save stage2 builds)
+if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 28 ] && { [ -z "${RESTORE_STAGE_ARTIFACT:-}" ] || [ "${restore_in_tmpfs}" = "1" ]; }; then
   tmpfs_size="20g"
   if [ "${mem_gb}" -ge 120 ]; then
     tmpfs_size="72g"
@@ -172,11 +186,14 @@ if [ "${USE_TMPFS:-1}" = "1" ] && [ "${mem_gb}" -ge 28 ] && [ -z "${RESTORE_STAG
   fi
   echo "Using Docker tmpfs (${tmpfs_size}) for /checkout/obj"
   extra_args+=(--tmpfs "/checkout/obj:rw,exec,size=${tmpfs_size},uid=1000,gid=1000")
+  if [ "${restore_in_tmpfs}" = "1" ]; then
+    extra_args+=(--volume "/tmp/stage-in:/stage-in:ro" --env "RESTORE_STAGE_ARTIFACTS_IN_CONTAINER=${RESTORE_STAGE_ARTIFACT}")
+  fi
   if [ -n "${SAVE_STAGE_ARTIFACT:-}" ]; then
     stage_in_tmpfs=1
     mkdir -p /tmp/stage-out
     rm -f "/tmp/stage-out/${SAVE_STAGE_ARTIFACT}.tar" "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"
-    extra_args+=(--volume "/tmp/stage-out:/stage-out" --env "SAVE_STAGE_ARTIFACT_IN_CONTAINER=${SAVE_STAGE_ARTIFACT}")
+    extra_args+=(--volume "/tmp/stage-out:/stage-out" --env "SAVE_STAGE_ARTIFACT_IN_CONTAINER=${SAVE_STAGE_ARTIFACT}" --env "SAVE_STAGE_ARTIFACT_PATHS=${SAVE_STAGE_ARTIFACT_PATHS:-build}")
   fi
 else
   extra_args+=(--volume "${objdir}:/checkout/obj")
@@ -261,6 +278,12 @@ if [ -f /sccache-cache/sccache.tar ] && [ -d /sccache ]; then
   tar -xf /sccache-cache/sccache.tar -C /sccache
   rm -f /sccache-cache/sccache.tar
 fi
+if [ -n "${RESTORE_STAGE_ARTIFACTS_IN_CONTAINER:-}" ]; then
+  IFS="," read -ra _in_arts <<< "${RESTORE_STAGE_ARTIFACTS_IN_CONTAINER}"
+  for _a in "${_in_arts[@]}"; do
+    tar -xf "/stage-in/${_a}.tar" -C /checkout/obj
+  done
+fi
 chown "${u}:${u}" /checkout/obj /checkout/obj/tmp /checkout/obj/cores /checkout/obj/github-summary.md /tmp/toolstate
 [ -d /stage-out ] && chown "${u}:${u}" /stage-out
 [ -d /checkout/obj/build ] && chown -R "${u}:${u}" /checkout/obj/build
@@ -276,9 +299,13 @@ if [ -n "${SAVE_STAGE_ARTIFACT_IN_CONTAINER:-}" ] || [ "${SAVE_SCCACHE_IN_CONTAI
   /checkout/src/ci/run.sh
   if [ -n "${SAVE_STAGE_ARTIFACT_IN_CONTAINER:-}" ]; then
     du -sh /checkout/obj/build || true
+    _tar_paths=()
+    for _p in ${SAVE_STAGE_ARTIFACT_PATHS:-build}; do
+      [ -e "/checkout/obj/${_p}" ] && _tar_paths+=("${_p}")
+    done
     tar --exclude="build/cache" --exclude="*/incremental" --exclude="*/doc" \
       -cf "/stage-out/${SAVE_STAGE_ARTIFACT_IN_CONTAINER}.tar" \
-      -C /checkout/obj build
+      -C /checkout/obj "${_tar_paths[@]}"
   fi
   if [ "${SAVE_SCCACHE_IN_CONTAINER:-0}" = "1" ] && [ -d /sccache ]; then
     _sc_mb="$(du -sm /sccache 2>/dev/null | cut -f1)"
@@ -332,13 +359,18 @@ if [ -n "${SAVE_STAGE_ARTIFACT:-}" ]; then
     zstd -T0 -1 --rm "/tmp/stage-out/${SAVE_STAGE_ARTIFACT}.tar" -o "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"
   else
     du -sh "${objdir}/build" || true
+    _tar_paths=()
+    for _p in ${SAVE_STAGE_ARTIFACT_PATHS:-build}; do
+      [ -e "${objdir}/${_p}" ] && _tar_paths+=("${_p}")
+    done
     tar -I 'zstd -T0 -1' \
       --exclude='build/cache' \
       --exclude='*/incremental' \
       --exclude='*/doc' \
       -cf "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst" \
-      -C "${objdir}" build
+      -C "${objdir}" "${_tar_paths[@]}"
   fi
+  rm -rf /tmp/stage-in
   ls -lh "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"
   (cd /tmp && buildkite-agent artifact upload "${SAVE_STAGE_ARTIFACT}.tar.zst")
   rm -f "/tmp/${SAVE_STAGE_ARTIFACT}.tar.zst"

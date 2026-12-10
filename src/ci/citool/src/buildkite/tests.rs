@@ -47,20 +47,35 @@ fn real_pr_pipeline_emits_valid_static_dag() {
     assert!(gcc.env.contains_key("CI_JOB_DOC_URL"));
     assert!(!gcc.env.contains_key("SPARSE_LLVM_COMPILER_RT"));
 
-    // Replaced jobs are not emitted directly.
+    // Replaced jobs are not emitted directly; unmodified jobs like test-pr-check-1 are.
+    assert!(by_key.contains_key("test-pr-check-1"));
     assert!(!by_key.contains_key("test-aarch64-gnu-llvm-22-1"));
     assert!(!by_key.contains_key("test-aarch64-gnu-llvm-22-2"));
     assert!(!by_key.contains_key("test-x86_64-gnu-tools"));
-    assert!(!by_key.contains_key("test-pr-check-1"));
 
-    // Static depends_on wiring for ARM64 and tools/miri.
+    // Static depends_on wiring for ARM64 (2-stage + parallel cargo) and tools/miri.
     assert_eq!(by_key["test-x86_64-tools-suite"].depends_on, vec!["build-x86_64-tools"]);
     assert_eq!(by_key["test-x86_64-gnu-miri"].depends_on, vec!["build-x86_64-tools"]);
     assert!(by_key["test-aarch64-llvm-22-stage0"].depends_on.is_empty());
-    assert_eq!(by_key["test-aarch64-llvm-22-set1-ui"].depends_on, vec!["build-aarch64-llvm-22"]);
+    assert_eq!(
+        by_key["build-aarch64-llvm-22-stage2"].depends_on,
+        vec!["build-aarch64-llvm-22-stage1"]
+    );
+    assert_eq!(
+        by_key["build-aarch64-llvm-22-cargo"].depends_on,
+        vec!["build-aarch64-llvm-22-stage1"]
+    );
+    assert_eq!(
+        by_key["test-aarch64-llvm-22-set1-ui"].depends_on,
+        vec!["build-aarch64-llvm-22-stage2"]
+    );
+    assert_eq!(
+        by_key["test-aarch64-llvm-22-set1-cargo"].depends_on,
+        vec!["build-aarch64-llvm-22-stage2", "build-aarch64-llvm-22-cargo"]
+    );
     assert_eq!(
         by_key["test-aarch64-llvm-22-set2-compiler"].depends_on,
-        vec!["build-aarch64-llvm-22"]
+        vec!["build-aarch64-llvm-22-stage2"]
     );
 
     // Catch-all shards automatically skip every sibling target.
@@ -68,6 +83,7 @@ fn real_pr_pipeline_emits_valid_static_dag() {
     assert!(set1_other.contains("--skip tidy --skip compiler --skip src --skip library"));
     assert!(set1_other.contains("--skip stdarch-intrinsic-test"));
     assert!(set1_other.contains("--skip tests/ui"));
+    assert!(set1_other.contains("--skip tests/rustdoc-js-std"));
     assert!(set1_other.contains("--skip tests/run-make-cargo"));
     assert!(set1_other.contains("--skip tidyselftest"));
 
@@ -78,7 +94,7 @@ fn real_pr_pipeline_emits_valid_static_dag() {
     );
     assert!(set2_misc.contains("--skip src/bootstrap"));
     assert!(set2_misc.contains("--skip src/tools/rust-analyzer"));
-    assert!(set2_misc.contains("--skip src/librustdoc"));
+    assert!(!set2_misc.contains("--skip src/librustdoc"));
     assert!(!set2_misc.contains("--skip tests/ui"));
 
     // No mid-run dynamic pipeline or unexpanded $KEEP_STAGE anywhere.
