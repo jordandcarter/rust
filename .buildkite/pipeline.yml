@@ -9,6 +9,6 @@ steps:
       queue: linux-medium
     cache:
       name: rust-ci-citool-v1
-      size: 4g
+      size: 20g
       paths:
         - /cache
