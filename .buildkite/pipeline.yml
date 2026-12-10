@@ -166,23 +166,27 @@ steps:
       SPARSE_LLVM_COMPILER_RT: "1"
       NORMALIZE_COMPILER_MTIMES: "1"
       MID_STAGE_CHECKPOINTS: "aarch64-llvm-22-stage1:.buildkite/aarch64-compiler-shard.yml,aarch64-llvm-22-stage2:.buildkite/aarch64-wave3-shards.yml"
-      SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2-cargo
-      POST_STAGE_PIPELINE: .buildkite/aarch64-cargo-shard.yml
+      SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2-rustdoc
+      SAVE_STAGE_ARTIFACT_PATHS: "build/aarch64-unknown-linux-gnu/stage2-tools build/aarch64-unknown-linux-gnu/stage2-tools-bin build/aarch64-unknown-linux-gnu/stage2/bin/rustdoc"
+      POST_STAGE_PIPELINE: .buildkite/aarch64-wave3-rustdoc-shards.yml
       CUSTOM_SCRIPT: >-
         ../x.py build --stage 1 library rustdoc &&
+        ../x.py build --stage 2
+        --keep-stage 0 --keep-stage-std 0 --keep-stage-std 1
+        src/tools/wasm-component-ld src/tools/llvm-bitcode-linker &&
         tar --exclude='build/cache' --exclude='*/incremental' --exclude='*/doc'
         -cf /stage-out/aarch64-llvm-22-stage1.tar -C /checkout/obj build &&
         touch /stage-out/aarch64-llvm-22-stage1.ready &&
         ../x.py build --stage 2
         --keep-stage 0 --keep-stage-std 0 --keep-stage-std 1
-        library rustdoc &&
+        library &&
         tar --exclude='build/cache' --exclude='*/incremental' --exclude='*/doc'
         -cf /stage-out/aarch64-llvm-22-stage2.tar -C /checkout/obj build &&
         touch /stage-out/aarch64-llvm-22-stage2.ready &&
         ../x.py build --stage 2
         --keep-stage 0 --keep-stage 1
         --keep-stage-std 0 --keep-stage-std 1 --keep-stage-std 2
-        src/tools/cargo
+        rustdoc
 
   # ---------------------------------------------------------------------------
   # 7. test-x86_64-gnu-tools (build on 16c -> 2 right-sized 4c shards)

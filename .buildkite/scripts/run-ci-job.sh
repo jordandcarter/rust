@@ -298,7 +298,7 @@ if [ -n "${SAVE_STAGE_ARTIFACT_IN_CONTAINER:-}" ] || [ "${SAVE_SCCACHE_IN_CONTAI
   if [ "${SAVE_SCCACHE_IN_CONTAINER:-0}" = "1" ] && [ -d /sccache ]; then
     _sc_mb="$(du -sm /sccache 2>/dev/null | cut -f1)"
     echo "Local /sccache size after run: ${_sc_mb:-0}MB"
-    if [ "${_sc_mb:-0}" -ge 100 ]; then
+    if [ "${_sc_mb:-0}" -ge 20 ]; then
       tar -cf /sccache-cache/sccache.tar -C /sccache .
       chmod 0644 /sccache-cache/sccache.tar
       chown "$(stat -c '%u:%g' /sccache-cache)" /sccache-cache/sccache.tar 2>/dev/null || true
