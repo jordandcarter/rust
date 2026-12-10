@@ -8,6 +8,7 @@ defaults:
   env:
     BUILDKITE_GIT_SUBMODULES: "false"
     CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+    CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT: "true"
     SCCACHE_BUCKET: rust-lang-ci-sccache2
     SCCACHE_REGION: us-west-1
     CACHE_DOMAIN: ci-caches.rust-lang.org
@@ -63,7 +64,6 @@ job_overrides:
       SPARSE_LLVM_COMPILER_RT: "1"
   test-x86_64-gnu-llvm-22:
     env:
-      SKIP_SUBMODULES: src/gcc
       SPARSE_LLVM_COMPILER_RT: "1"
   test-x86_64-gnu-gcc:
     queue: linux-large
@@ -274,7 +274,14 @@ sharded_groups:
           stage: 2
           keep_stage: stage2
           catch_all:
-            base_skip: [tidy, compiler, src, library]
+            base_skip:
+              - tidy
+              - compiler
+              - src
+              - library
+              - error-index
+              - compiler-builtins
+              - intrinsic-test
             skip_prefixes: ["tests/"]
             skip_exact: [bootstrap-py, tidyselftest, stdarch-gen-check]
 

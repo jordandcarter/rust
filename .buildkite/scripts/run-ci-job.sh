@@ -56,6 +56,15 @@ root = sys.argv[1]
 norm_compiler = sys.argv[2] == "1"
 head_ts = int(subprocess.check_output(["git", "-C", root, "show", "-s", "--format=%ct", "HEAD"]).strip())
 head_paths = [
+    "src/stage0",
+    "src/etc",
+    "src/bootstrap",
+    "src/build_helper",
+    "src/shim_utils",
+    "src/tools/wasm-component-ld",
+    "src/tools/llvm-bitcode-linker",
+    "Cargo.toml",
+    "Cargo.lock",
     "src/librustdoc",
     "src/tools/rustdoc",
     "src/rustdoc-json-types",

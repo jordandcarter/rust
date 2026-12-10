@@ -625,7 +625,8 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::{CI_DIRECTORY, JOBS_YML_PATH, jobs::load_job_db, utils};
+    use crate::jobs::load_job_db;
+    use crate::{CI_DIRECTORY, JOBS_YML_PATH, utils};
 
     const BUILDKITE_CONFIG_PATH: &str =
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.buildkite/config.yml");
@@ -663,6 +664,7 @@ mod tests {
         let llvm22 = by_key["test-x86_64-gnu-llvm-22"];
         assert_eq!(llvm22.env.get("ENABLE_GCC_CODEGEN").map(String::as_str), Some("1"));
         assert_eq!(llvm22.env.get("DOCKER_SCRIPT").map(String::as_str), Some("x86_64-gnu-llvm.sh"));
+        assert!(!llvm22.env.contains_key("SKIP_SUBMODULES"));
 
         let gcc = by_key["test-x86_64-gnu-gcc"];
         assert_eq!(gcc.agents.queue, "linux-large");
