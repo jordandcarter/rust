@@ -1,4 +1,5 @@
 mod analysis;
+mod buildkite;
 mod cpu_usage;
 mod datadog;
 mod github;
@@ -29,11 +30,39 @@ use crate::utils::{init_submodule_if_needed, load_env_var, output_details};
 const CI_DIRECTORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 pub const DOCKER_DIRECTORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../docker");
 const JOBS_YML_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../github-actions/jobs.yml");
+const BUILDKITE_CONFIG_PATH: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.buildkite/config.yml");
 
 #[derive(Default)]
-struct TryJobMetadata {
-    job_patterns: Vec<String>,
-    nolimit: bool,
+pub struct TryJobMetadata {
+    pub job_patterns: Vec<String>,
+    pub nolimit: bool,
+}
+
+pub fn parse_try_job_metadata(commit_msg: Option<&str>) -> TryJobMetadata {
+    let Some(commit_msg) = commit_msg else {
+        return TryJobMetadata::default();
+    };
+
+    let mut nolimit = false;
+    let mut job_patterns = vec![];
+
+    for line in commit_msg.lines() {
+        let line = line.trim();
+        if line.starts_with("try-nolimit") {
+            nolimit = true;
+            continue;
+        }
+        let Some(pattern) =
+            line.strip_prefix("try-job: ").or_else(|| line.strip_prefix("try-jobs: "))
+        else {
+            continue;
+        };
+        // Strip backticks if present
+        let pattern = pattern.trim_matches('`');
+        job_patterns.push(pattern.trim().to_string());
+    }
+    TryJobMetadata { job_patterns, nolimit }
 }
 
 struct GitHubContext {
@@ -50,7 +79,7 @@ impl GitHubContext {
                 Some(RunType::TryJob { job_patterns: None, nolimit: false })
             }
             ("push", "refs/heads/automation/bors/try") => {
-                let metadata = self.get_try_job_metadata();
+                let metadata = parse_try_job_metadata(self.commit_message.as_deref());
                 let patterns = if !metadata.job_patterns.is_empty() {
                     Some(metadata.job_patterns)
                 } else {
@@ -62,52 +91,6 @@ impl GitHubContext {
             ("push", "refs/heads/main") => Some(RunType::MainJob),
             _ => None,
         }
-    }
-
-    /// Tries to parse metadata about try jobs from the commit message.
-    ///
-    /// Currently, two things can be specified.
-    ///
-    /// # Try job patterns
-    /// The first is a set of patterns of CI jobs that should be executed.
-    ///
-    /// They can be specified in the form of
-    /// ```
-    /// try-job[s]: <job-pattern>
-    /// or
-    /// try-job[s]: `<job-pattern>`
-    /// (to avoid GitHub rendering the glob patterns as Markdown)
-    /// ```
-    ///
-    /// # No limit
-    /// The second is a marker that specifies that the limit on the maximum number of allowed try
-    /// jobs to execute should NOT be applied.
-    ///
-    /// try-nolimit
-    fn get_try_job_metadata(&self) -> TryJobMetadata {
-        let Some(commit_msg) = &self.commit_message else {
-            return TryJobMetadata::default();
-        };
-
-        let mut nolimit = false;
-        let mut job_patterns = vec![];
-
-        for line in commit_msg.lines() {
-            let line = line.trim();
-            if line.starts_with("try-nolimit") {
-                nolimit = true;
-                continue;
-            }
-            let Some(pattern) =
-                line.strip_prefix("try-job: ").or_else(|| line.strip_prefix("try-jobs: "))
-            else {
-                continue;
-            };
-            // Strip backticks if present
-            let pattern = pattern.trim_matches('`');
-            job_patterns.push(pattern.trim().to_string());
-        }
-        TryJobMetadata { job_patterns, nolimit }
     }
 }
 
@@ -298,6 +281,24 @@ enum Args {
         #[clap(long)]
         output_dir: PathBuf,
     },
+    /// Generate Buildkite pipeline YAML from `jobs.yml` and `.buildkite/config.yml`.
+    EmitBuildkite {
+        #[clap(long)]
+        jobs_file: Option<PathBuf>,
+        #[clap(long)]
+        config: Option<PathBuf>,
+        #[clap(long)]
+        channel_file: Option<PathBuf>,
+        #[clap(long = "type")]
+        run_type: Option<BuildkiteRunType>,
+    },
+}
+
+#[derive(clap::ValueEnum, Clone)]
+pub enum BuildkiteRunType {
+    PR,
+    Try,
+    Auto,
 }
 
 #[derive(clap::ValueEnum, Clone)]
@@ -344,6 +345,29 @@ fn main() -> anyhow::Result<()> {
         Args::TestDashboard { current, output_dir } => {
             let db = load_db(&default_jobs_file)?;
             generate_test_dashboard(db, &current, &output_dir)?;
+        }
+        Args::EmitBuildkite { jobs_file, config, channel_file, run_type } => {
+            let jobs_path = jobs_file.as_deref().unwrap_or(default_jobs_file);
+            let config_path = config.as_deref().unwrap_or(Path::new(BUILDKITE_CONFIG_PATH));
+            let default_channel = Path::new(CI_DIRECTORY).join("channel");
+            let channel_path = channel_file.as_deref().unwrap_or(&default_channel);
+            let db = load_db(jobs_path)?;
+            let cfg_str = utils::read_to_string(config_path)?;
+            let cfg = buildkite::load_config(&cfg_str)?;
+            let channel = utils::read_to_string(channel_path)
+                .context("Cannot read channel file")?
+                .trim()
+                .to_string();
+            let resolved_run_type = match run_type {
+                Some(BuildkiteRunType::PR) => RunType::PullRequest,
+                Some(BuildkiteRunType::Try) => {
+                    RunType::TryJob { job_patterns: None, nolimit: false }
+                }
+                Some(BuildkiteRunType::Auto) => RunType::AutoJob,
+                None => buildkite::run_type_from_env(),
+            };
+            let pipeline = buildkite::build_pipeline(&db, &cfg, &resolved_run_type, &channel)?;
+            print!("{}", buildkite::render_pipeline_yaml(&pipeline)?);
         }
     }
 

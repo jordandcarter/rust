@@ -1,0 +1,366 @@
+# ignore-tidy-file-linelength
+# Buildkite execution overlay for `citool emit-buildkite`.
+# Job definitions, Docker images, and environment variables come from
+# `src/ci/github-actions/jobs.yml`.
+
+defaults:
+  command: .buildkite/scripts/run-ci-job.sh
+  env:
+    BUILDKITE_GIT_SUBMODULES: "false"
+    CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+    SCCACHE_BUCKET: rust-lang-ci-sccache2
+    SCCACHE_REGION: us-west-1
+    CACHE_DOMAIN: ci-caches.rust-lang.org
+  caches:
+    amd64:
+      name: rust-ci-amd64-v1
+      size: 64g
+      paths:
+        - /cache
+    arm64:
+      name: rust-ci-arm64-v1
+      size: 64g
+      paths:
+        - /cache
+    arm64_build:
+      name: rust-ci-arm64-build-v1
+      size: 64g
+      paths:
+        - /cache
+
+# Map `os` patterns from `src/ci/github-actions/jobs.yml` to Buildkite queues.
+# First matching glob wins.
+queue_mapping:
+  - pattern: "ubuntu-*-arm*"
+    queue: linux-arm64-medium
+    arch: arm64
+  - pattern: "ec2-arm64ami-c9g.4xlarge-*"
+    queue: linux-arm64-xl
+    arch: arm64
+  - pattern: "ec2-arm64ami-*"
+    queue: linux-arm64-large
+    arch: arm64
+  - pattern: "ec2-x86_64ami-c8a.8xlarge-*"
+    queue: linux-xxl
+    arch: amd64
+  - pattern: "ec2-x86_64ami-c8a.4xlarge-*"
+    queue: linux-xl
+    arch: amd64
+  - pattern: "ec2-x86_64ami-*"
+    queue: linux-large
+    arch: amd64
+  - pattern: "ubuntu-*"
+    queue: linux-medium
+    arch: amd64
+
+# Queue and sparse-checkout overrides for unmodified upstream jobs.
+job_overrides:
+  test-tidy:
+    queue: linux-small
+  test-pr-check-2:
+    env:
+      SKIP_SUBMODULES: src/gcc
+      SPARSE_LLVM_COMPILER_RT: "1"
+  test-x86_64-gnu-llvm-22:
+    env:
+      SKIP_SUBMODULES: src/gcc
+      SPARSE_LLVM_COMPILER_RT: "1"
+  test-x86_64-gnu-gcc:
+    queue: linux-large
+  test-x86_64-gnu-next-trait-solver-polonius:
+    queue: linux-large
+    env:
+      SKIP_SUBMODULES: src/gcc
+      SPARSE_LLVM_COMPILER_RT: "1"
+
+# Static `depends_on:` sharding for heavy jobs.
+# Every job in `replaces` and `from_job` is validated against `jobs.yml`.
+sharded_groups:
+  - name: pr-check-1
+    replaces: [test-pr-check-1]
+    steps:
+      - key: test-pr-check-1-host
+        label: ":rust: test-pr-check-1 (host & reuse)"
+        from_job: test-pr-check-1
+        queue: linux-medium
+        script: >-
+          python3 ../x.py check bootstrap bump-stage0 compiletest coverage-dump
+          linkchecker run-make-support rustdoc-gui-test tidy &&
+          /scripts/check-default-config-profiles.sh &&
+          python3 ../x.py build src/tools/build-manifest &&
+          /scripts/validate-toolstate.sh &&
+          reuse --include-submodules lint &&
+          python3 ../x.py test collect-license-metadata
+
+      - key: test-pr-check-1-cross
+        label: ":rust: test-pr-check-1 (win-gnu & tier-1 std)"
+        from_job: test-pr-check-1
+        queue: linux-medium
+        env:
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
+        script: >-
+          python3 ../x.py check --target=i686-pc-windows-gnu --host=i686-pc-windows-gnu &&
+          python3 ../x.py check --set build.optimized-compiler-builtins=false
+          core alloc std
+          --target=aarch64-unknown-linux-gnu,i686-pc-windows-msvc,i686-unknown-linux-gnu,x86_64-apple-darwin,x86_64-pc-windows-gnu,x86_64-pc-windows-msvc
+
+  - name: x86_64-tools-and-miri
+    replaces: [test-x86_64-gnu-tools, test-x86_64-gnu-miri]
+    steps:
+      - key: build-x86_64-tools
+        label: ":rust: build-x86_64-gnu-tools (stage 2)"
+        from_job: test-x86_64-gnu-tools
+        queue: linux-large
+        env:
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
+          SAVE_STAGE_ARTIFACT: x86_64-tools-stage2
+        script: python3 ../x.py build --stage 2 compiler library
+
+      - key: test-x86_64-tools-suite
+        label: ":rust: test-x86_64-gnu-tools (books, clippy, rustfmt, rustdoc-gui)"
+        from_job: test-x86_64-gnu-tools
+        depends_on: [build-x86_64-tools]
+        queue: linux-medium
+        env:
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
+          RESTORE_STAGE_ARTIFACT: x86_64-tools-stage2
+        keep_stage: stage2
+        script: >-
+          set +e;
+          python3 ../x.py test --stage 2 $KEEP_STAGE --no-fail-fast
+          src/doc/book src/doc/nomicon src/doc/reference src/doc/rust-by-example
+          src/doc/embedded-book src/doc/edition-guide;
+          set -e;
+          cat /tmp/toolstate/toolstates.json;
+          python3 ../x.py test --stage 2 $KEEP_STAGE check-tools &&
+          python3 ../x.py test --stage 2 $KEEP_STAGE src/tools/clippy &&
+          python3 ../x.py test --stage 2 $KEEP_STAGE src/tools/rustfmt &&
+          python3 ../x.py test tests/rustdoc-gui --stage 2 $KEEP_STAGE --test-args '--jobs 1' &&
+          (python3 ../x.py test tests/ui $KEEP_STAGE --test-args tests/ui/lint/unused/unused-result.rs --force-rerun |
+          grep --fixed-strings 'test result: ok. 1 passed; 0 failed; 0 ignored;')
+
+      - key: test-x86_64-gnu-miri
+        label: ":rust: test-x86_64-gnu-miri"
+        from_job: test-x86_64-gnu-miri
+        depends_on: [build-x86_64-tools]
+        queue: linux-medium
+        env:
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
+          RESTORE_STAGE_ARTIFACT: x86_64-tools-stage2
+        keep_stage: stage2
+        script: >-
+          python3 ../x.py $KEEP_STAGE test --stage 2 miri cargo-miri priroda &&
+          MIRIFLAGS="-O -Zmir-opt-level=4 -Cdebug-assertions=yes" MIRI_SKIP_UI_CHECKS=1 python3 ../x.py $KEEP_STAGE test --stage 2 miri -- tests/pass tests/panic &&
+          python3 ../x.py $KEEP_STAGE test --stage 2 miri cargo-miri --target aarch64-apple-darwin &&
+          python3 ../x.py $KEEP_STAGE test --stage 2 miri cargo-miri --target i686-pc-windows-msvc &&
+          python3 ../x.py $KEEP_STAGE test --stage 2 miri --target x86_64-pc-windows-gnu -- tests/pass &&
+          python3 ../x.py $KEEP_STAGE test --stage 2 miri --target i686-unknown-linux-gnu -- tests/pass &&
+          python3 ../x.py $KEEP_STAGE test --stage 2 miri --target aarch64-unknown-linux-gnu -- tests/pass &&
+          python3 ../x.py $KEEP_STAGE test --stage 2 miri --target s390x-unknown-linux-gnu -- tests/pass
+
+  - name: aarch64-gnu-llvm-22
+    replaces: [test-aarch64-gnu-llvm-22-1, test-aarch64-gnu-llvm-22-2]
+    steps:
+      - key: test-aarch64-llvm-22-stage0
+        label: ":arm: test-aarch64-gnu-llvm-22 (bootstrap & stage0)"
+        from_job: test-aarch64-gnu-llvm-22-2
+        queue: linux-arm64-medium
+        env:
+          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+        x_test:
+          stage: 2
+          targets:
+            - src/bootstrap
+            - bootstrap-py
+            - tidyselftest
+            - stdarch-gen-check
+            - src/tools/coverage-dump
+            - src/tools/jsondoclint
+            - src/tools/replace-version-placeholder
+            - src/tools/remote-test-client
+            - src/tools/rust-installer
+
+      - key: build-aarch64-llvm-22
+        label: ":arm: build-aarch64-gnu-llvm-22 (stage 1 + 2)"
+        from_job: test-aarch64-gnu-llvm-22-1
+        queue: linux-arm64-xl
+        cache: arm64_build
+        env:
+          CODEGEN_BACKENDS: llvm
+          SCCACHE_BUCKET: ""
+          SCCACHE_CACHE_SIZE: "1G"
+          BUILDKITE_AGENT_CACHE_REGISTRY: rust-sccache
+          SCCACHE_CACHE_NAME: aarch64_sccache
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
+          NORMALIZE_COMPILER_MTIMES: "1"
+          SAVE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+        script: >-
+          ../x.py build --stage 1 library rustdoc &&
+          ../x.py build --stage 2
+          --keep-stage 0 --keep-stage-std 0 --keep-stage-std 1
+          library rustdoc
+
+      - key: test-aarch64-llvm-22-set1-ui
+        label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui & compiletest)"
+        from_job: test-aarch64-gnu-llvm-22-1
+        depends_on: [build-aarch64-llvm-22]
+        queue: linux-arm64-xl
+        env:
+          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+        x_test:
+          stage: 2
+          keep_stage: stage2
+          targets:
+            - tests/ui
+            - tests/crashes
+            - tests/coverage
+            - tests/mir-opt
+            - tests/codegen-llvm
+            - tests/codegen-units
+            - tests/assembly-gcc
+            - tests/assembly-llvm
+            - tests/incremental
+            - tests/debuginfo
+            - tests/ui-fulldeps
+            - tests/pretty
+
+      - key: test-aarch64-llvm-22-set1-cargo
+        label: ":arm: test-aarch64-gnu-llvm-22 (set1: run-make-cargo)"
+        from_job: test-aarch64-gnu-llvm-22-1
+        depends_on: [build-aarch64-llvm-22]
+        queue: linux-arm64-large
+        env:
+          CODEGEN_BACKENDS: llvm
+          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+          USE_TMPFS_TMPDIR: "1"
+        x_test:
+          stage: 2
+          keep_stage: stage2
+          targets:
+            - tests/run-make-cargo
+
+      - key: test-aarch64-llvm-22-set1-lib
+        label: ":arm: test-aarch64-gnu-llvm-22 (set1: library)"
+        from_job: test-aarch64-gnu-llvm-22-1
+        depends_on: [build-aarch64-llvm-22]
+        queue: linux-arm64-large
+        env:
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
+          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+        x_test:
+          stage: 2
+          keep_stage: stage2
+          targets:
+            - library
+
+      - key: test-aarch64-llvm-22-set1-other
+        label: ":arm: test-aarch64-gnu-llvm-22 (set1: catch-all)"
+        from_job: test-aarch64-gnu-llvm-22-1
+        depends_on: [build-aarch64-llvm-22]
+        queue: linux-arm64-large
+        env:
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
+          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+        x_test:
+          stage: 2
+          keep_stage: stage2
+          catch_all:
+            base_skip: [tidy, compiler, src, library]
+            skip_prefixes: ["tests/"]
+            skip_exact: [bootstrap-py, tidyselftest, stdarch-gen-check]
+
+      - key: test-aarch64-llvm-22-set2-compiler
+        label: ":arm: test-aarch64-gnu-llvm-22 (set2: compiler)"
+        from_job: test-aarch64-gnu-llvm-22-2
+        depends_on: [build-aarch64-llvm-22]
+        queue: linux-arm64-large
+        env:
+          CODEGEN_BACKENDS: llvm
+          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+          NORMALIZE_COMPILER_MTIMES: "1"
+          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+        x_test:
+          stage: 2
+          keep_stage: stage1
+          targets:
+            - compiler
+          skip:
+            - compiler/rustc_codegen_cranelift
+            - compiler/rustc_codegen_gcc
+
+      - key: test-aarch64-llvm-22-set2-cranelift
+        label: ":arm: test-aarch64-gnu-llvm-22 (set2: cranelift)"
+        from_job: test-aarch64-gnu-llvm-22-2
+        depends_on: [build-aarch64-llvm-22]
+        queue: linux-arm64-large
+        env:
+          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+          NORMALIZE_COMPILER_MTIMES: "1"
+          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+        x_test:
+          stage: 2
+          keep_stage: stage1_std2
+          targets:
+            - compiler/rustc_codegen_cranelift
+
+      - key: test-aarch64-llvm-22-set2-ra
+        label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer)"
+        from_job: test-aarch64-gnu-llvm-22-2
+        depends_on: [build-aarch64-llvm-22]
+        queue: linux-arm64-large
+        env:
+          SKIP_SUBMODULES: "src/llvm-project,src/gcc"
+          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+        x_test:
+          stage: 2
+          keep_stage: stage2
+          targets:
+            - src/tools/rust-analyzer
+
+      - key: test-aarch64-llvm-22-set2-docs
+        label: ":arm: test-aarch64-gnu-llvm-22 (set2: docs & rustdoc)"
+        from_job: test-aarch64-gnu-llvm-22-2
+        depends_on: [build-aarch64-llvm-22]
+        queue: linux-arm64-large
+        env:
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
+          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+        x_test:
+          stage: 2
+          keep_stage: stage2
+          targets:
+            - src/librustdoc
+            - src/tools/linkchecker
+            - src/tools/error_index_generator
+            - src/doc/rustdoc
+            - src/doc/unstable-book
+            - src/doc/rustc
+            - src/tools/rustdoc-themes
+            - src/tools/tier-check
+            - src/tools/lint-docs
+
+      - key: test-aarch64-llvm-22-set2-misc
+        label: ":arm: test-aarch64-gnu-llvm-22 (set2: catch-all)"
+        from_job: test-aarch64-gnu-llvm-22-2
+        depends_on: [build-aarch64-llvm-22]
+        queue: linux-arm64-large
+        env:
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
+          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+        x_test:
+          stage: 2
+          keep_stage: stage2
+          catch_all:
+            base_skip: [tidy, tests, library, compiler, error-index]
+            skip_all_sibling_targets: true

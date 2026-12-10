@@ -1,4 +1,4 @@
-# Branch-scoped ARM64 sccache & exact-key prebuilt stage0/bootstrap tools (registry: rust-sccache)
+# Branch-scoped ARM64 sccache (registry: rust-sccache)
 caches:
   - name: aarch64_sccache
     cache_key:
@@ -8,9 +8,3 @@ caches:
       - env: BUILDKITE_COMMIT
     target_paths:
       - /tmp/bk-sccache
-  - name: aarch64_prebuilt
-    cache_key:
-      - aarch64-prebuilt-v1
-      - env: PREBUILT_KEY
-    target_paths:
-      - /tmp/bk-prebuilt

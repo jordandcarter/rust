@@ -45,7 +45,7 @@ impl Job {
             .unwrap_or_else(|| self.name.clone())
     }
 
-    fn is_linux(&self) -> bool {
+    pub fn is_linux(&self) -> bool {
         self.os.contains("ubuntu") || self.os.contains("linux")
     }
 }
@@ -90,6 +90,15 @@ impl JobDatabase {
 
     fn find_auto_job_by_name(&self, job_name: &str) -> Option<&Job> {
         self.auto_jobs.iter().find(|job| job.name == job_name)
+    }
+
+    pub fn has_job(&self, job_name: &str) -> bool {
+        self.pr_jobs
+            .iter()
+            .chain(&self.try_jobs)
+            .chain(&self.auto_jobs)
+            .chain(&self.optional_jobs)
+            .any(|job| job.name == job_name)
     }
 }
 
@@ -299,11 +308,17 @@ pub enum RunType {
 /// `@bors try` request.
 const MAX_TRY_JOBS_COUNT: usize = 20;
 
-fn calculate_jobs(
+pub struct SelectedJobs<'a> {
+    pub jobs: Vec<Job>,
+    pub prefix: &'static str,
+    pub base_env: &'a BTreeMap<String, Value>,
+}
+
+pub fn select_jobs<'a>(
     run_type: &RunType,
-    db: &JobDatabase,
+    db: &'a JobDatabase,
     channel: &str,
-) -> anyhow::Result<Vec<GithubActionsJob>> {
+) -> anyhow::Result<SelectedJobs<'a>> {
     let (jobs, prefix, base_env) = match run_type {
         RunType::PullRequest => (db.pr_jobs.clone(), "PR", &db.envs.pr_env),
         RunType::TryJob { job_patterns, nolimit } => {
@@ -342,11 +357,25 @@ fn calculate_jobs(
             (jobs, "try", &db.envs.try_env)
         }
         RunType::AutoJob => (db.auto_jobs.clone(), "auto", &db.envs.auto_env),
-        RunType::MainJob => return Ok(vec![]),
+        RunType::MainJob => {
+            return Ok(SelectedJobs { jobs: vec![], prefix: "main", base_env: &db.envs.pr_env });
+        }
     };
-    let jobs = substitute_github_vars(jobs.clone())
-        .context("Failed to substitute GitHub context variables in jobs")?;
     let jobs = skip_jobs(jobs, channel);
+    Ok(SelectedJobs { jobs, prefix, base_env })
+}
+
+fn calculate_jobs(
+    run_type: &RunType,
+    db: &JobDatabase,
+    channel: &str,
+) -> anyhow::Result<Vec<GithubActionsJob>> {
+    let SelectedJobs { jobs, prefix, base_env } = select_jobs(run_type, db, channel)?;
+    if matches!(run_type, RunType::MainJob) {
+        return Ok(vec![]);
+    }
+    let jobs = substitute_github_vars(jobs)
+        .context("Failed to substitute GitHub context variables in jobs")?;
     let jobs = jobs
         .into_iter()
         .map(|job| {
