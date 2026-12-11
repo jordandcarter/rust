@@ -258,7 +258,7 @@ sharded_groups:
         label: ":arm: test-aarch64-gnu-llvm-22 (set1: library)"
         from_job: test-aarch64-gnu-llvm-22-1
         depends_on: [build-aarch64-llvm-22-stage2]
-        queue: linux-arm64-large
+        queue: linux-arm64-xl
         env:
           SKIP_SUBMODULES: src/gcc
           SPARSE_LLVM_COMPILER_RT: "1"
