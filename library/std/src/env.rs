@@ -51,7 +51,8 @@ use crate::{array, fmt, io, sys};
 #[doc(alias = "GetCurrentDirectory")]
 #[stable(feature = "env", since = "1.0.0")]
 pub fn current_dir() -> io::Result<PathBuf> {
-    paths_imp::getcwd()
+    let dir = paths_imp::getcwd()?;
+    Ok(dir)
 }
 
 /// Changes the current working directory to the specified path.

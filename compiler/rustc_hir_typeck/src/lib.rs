@@ -731,8 +731,8 @@ fn fatally_break_rust(tcx: TyCtxt<'_>, span: Span) -> ! {
 pub fn provide(providers: &mut Providers) {
     *providers = Providers {
         method_autoderef_steps: method::probe::method_autoderef_steps,
-        typeck_root,
         used_trait_imports,
+        typeck_root,
         check_transmutes: intrinsicck::check_transmutes,
         check_offloads: intrinsicck::check_offloads,
         ..*providers
