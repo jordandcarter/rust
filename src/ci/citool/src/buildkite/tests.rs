@@ -97,12 +97,9 @@ fn real_pr_pipeline_emits_valid_static_dag() {
     for key in ["test-aarch64-llvm-22-stage0", "build-aarch64-llvm-22-cargo"] {
         assert!(by_key[key].env["CUSTOM_SCRIPT"].contains(" bootstrap-py"));
     }
-    for repeated in [
-        "stdarch-gen-check",
-        "error-index",
-        "compiler-builtins",
-        "stdarch-intrinsic-test",
-    ] {
+    for repeated in
+        ["stdarch-gen-check", "error-index", "compiler-builtins", "stdarch-intrinsic-test"]
+    {
         assert!(!set1_other.contains(repeated), "{set1_other}");
     }
     assert!(set1_other.contains("--skip tests/ui"));
