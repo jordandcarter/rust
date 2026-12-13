@@ -196,7 +196,7 @@ sharded_groups:
           library rustdoc
 
       - key: build-aarch64-llvm-22-cargo
-        label: ":arm: build-aarch64-gnu-llvm-22 (stage 2 cargo)"
+        label: ":arm: build-aarch64-gnu-llvm-22 (stage 2 cargo & bootstrap-py)"
         from_job: test-aarch64-gnu-llvm-22-1
         depends_on: [build-aarch64-llvm-22-stage1]
         queue: linux-arm64-medium
@@ -209,6 +209,7 @@ sharded_groups:
             build/aarch64-unknown-linux-gnu/stage2-tools
             build/aarch64-unknown-linux-gnu/stage2-tools-bin
         script: >-
+          ../x.py --stage 2 test bootstrap-py &&
           ../x.py build --stage 2
           --keep-stage 0 --keep-stage-std 0 --keep-stage-std 1
           src/tools/cargo
@@ -224,10 +225,12 @@ sharded_groups:
         x_test:
           stage: 2
           keep_stage: stage2
+          skip: &set1_filters [tidy, compiler, src]
           targets:
             - tests/ui
             - tests/crashes
             - tests/coverage
+            - tests/coverage-run-rustdoc
             - tests/mir-opt
             - tests/codegen-llvm
             - tests/codegen-units
@@ -239,7 +242,7 @@ sharded_groups:
             - tests/pretty
 
       - key: test-aarch64-llvm-22-set1-cargo
-        label: ":arm: test-aarch64-gnu-llvm-22 (set1: run-make-cargo)"
+        label: ":arm: test-aarch64-gnu-llvm-22 (set1: run-make & run-make-cargo)"
         from_job: test-aarch64-gnu-llvm-22-1
         depends_on: [build-aarch64-llvm-22-stage2, build-aarch64-llvm-22-cargo]
         queue: linux-arm64-large
@@ -251,7 +254,9 @@ sharded_groups:
         x_test:
           stage: 2
           keep_stage: stage2
+          skip: *set1_filters
           targets:
+            - tests/run-make
             - tests/run-make-cargo
 
       - key: test-aarch64-llvm-22-set1-lib
@@ -289,11 +294,8 @@ sharded_groups:
               - compiler
               - src
               - library
-              - error-index
-              - compiler-builtins
-              - stdarch-intrinsic-test
             skip_prefixes: ["tests/"]
-            skip_exact: [bootstrap-py, tidyselftest, stdarch-gen-check]
+            skip_exact: [bootstrap-py, tidyselftest]
 
       - key: test-aarch64-llvm-22-set2-compiler
         label: ":arm: test-aarch64-gnu-llvm-22 (set2: compiler)"

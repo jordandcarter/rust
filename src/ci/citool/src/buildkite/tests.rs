@@ -82,11 +82,31 @@ fn real_pr_pipeline_emits_valid_static_dag() {
         vec!["build-aarch64-llvm-22-stage2"]
     );
 
-    // Catch-all shards automatically skip every sibling target.
+    let ui = &by_key["test-aarch64-llvm-22-set1-ui"].env["CUSTOM_SCRIPT"];
+    let cargo = &by_key["test-aarch64-llvm-22-set1-cargo"].env["CUSTOM_SCRIPT"];
+    assert!(ui.contains("tests/coverage-run-rustdoc"));
+    assert!(cargo.split_whitespace().any(|arg| arg == "tests/run-make"));
+    assert!(cargo.contains("tests/run-make-cargo"));
+    for script in [ui, cargo] {
+        assert!(script.ends_with("--skip tidy --skip compiler --skip src"), "{script}");
+    }
+
     let set1_other = by_key["test-aarch64-llvm-22-set1-other"].env["CUSTOM_SCRIPT"].as_str();
     assert!(set1_other.contains("--skip tidy --skip compiler --skip src --skip library"));
-    assert!(set1_other.contains("--skip stdarch-intrinsic-test"));
+    assert!(set1_other.contains("--skip bootstrap-py"));
+    for key in ["test-aarch64-llvm-22-stage0", "build-aarch64-llvm-22-cargo"] {
+        assert!(by_key[key].env["CUSTOM_SCRIPT"].contains(" bootstrap-py"));
+    }
+    for repeated in [
+        "stdarch-gen-check",
+        "error-index",
+        "compiler-builtins",
+        "stdarch-intrinsic-test",
+    ] {
+        assert!(!set1_other.contains(repeated), "{set1_other}");
+    }
     assert!(set1_other.contains("--skip tests/ui"));
+    assert!(set1_other.contains("--skip tests/run-make "));
     assert!(set1_other.contains("--skip tests/run-make-cargo"));
     assert!(set1_other.contains("--skip tidyselftest"));
 
