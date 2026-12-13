@@ -4,11 +4,16 @@ env:
 steps:
   - label: ":pipeline: Generate pipeline (citool)"
     key: generate-pipeline
-    command: ".buildkite/scripts/generate-pipeline.sh"
     agents:
       queue: linux-medium
-    cache:
-      name: rust-ci-citool-v1
-      size: 20g
-      paths:
-        - /cache
+    env:
+      BUILDKITE_AGENT_CACHE_REGISTRY: rust-sccache
+    commands:
+      - buildkite-agent cache exec --name citool -- .buildkite/scripts/build-citool.sh
+      - >-
+        build/citool/debug/citool emit-buildkite
+        --jobs-file src/ci/github-actions/jobs.yml
+        --config .buildkite/config.yml
+        --channel-file src/ci/channel > generated-pipeline.yml
+      - buildkite-agent pipeline upload generated-pipeline.yml
+    artifact_paths: generated-pipeline.yml
