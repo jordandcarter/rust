@@ -84,16 +84,23 @@ fn real_pr_pipeline_emits_valid_static_dag() {
 
     let ui = &by_key["test-aarch64-llvm-22-set1-ui"].env["CUSTOM_SCRIPT"];
     let cargo = &by_key["test-aarch64-llvm-22-set1-cargo"].env["CUSTOM_SCRIPT"];
+    let lib = &by_key["test-aarch64-llvm-22-set1-lib"];
     assert!(ui.contains("tests/coverage-run-rustdoc"));
-    assert!(cargo.split_whitespace().any(|arg| arg == "tests/run-make"));
     assert!(cargo.contains("tests/run-make-cargo"));
-    for script in [ui, cargo] {
+    assert_eq!(lib.depends_on, vec!["build-aarch64-llvm-22-stage2"]);
+    let library = &lib.env["CUSTOM_SCRIPT"];
+    assert!(library.split_whitespace().any(|arg| arg == "tests/run-make"));
+    for script in [ui, cargo, library] {
         assert!(script.ends_with("--skip tidy --skip compiler --skip src"), "{script}");
     }
 
     let set1_other = by_key["test-aarch64-llvm-22-set1-other"].env["CUSTOM_SCRIPT"].as_str();
     assert!(set1_other.contains("--skip tidy --skip compiler --skip src --skip library"));
-    assert!(set1_other.contains("--skip bootstrap-py"));
+    for target in
+        ["bootstrap-py", "tidyselftest", "tests/ui", "tests/run-make", "tests/run-make-cargo"]
+    {
+        assert!(set1_other.split(" --skip ").any(|arg| arg == target), "{set1_other}");
+    }
     for key in ["test-aarch64-llvm-22-stage0", "build-aarch64-llvm-22-cargo"] {
         assert!(by_key[key].env["CUSTOM_SCRIPT"].contains(" bootstrap-py"));
     }
@@ -102,10 +109,6 @@ fn real_pr_pipeline_emits_valid_static_dag() {
     {
         assert!(!set1_other.contains(repeated), "{set1_other}");
     }
-    assert!(set1_other.contains("--skip tests/ui"));
-    assert!(set1_other.contains("--skip tests/run-make "));
-    assert!(set1_other.contains("--skip tests/run-make-cargo"));
-    assert!(set1_other.contains("--skip tidyselftest"));
 
     let set2_misc = by_key["test-aarch64-llvm-22-set2-misc"].env["CUSTOM_SCRIPT"].as_str();
     assert!(

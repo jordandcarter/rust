@@ -1,5 +1,21 @@
-# Branch-scoped ARM64 sccache (registry: rust-sccache)
 caches:
+  - name: citool
+    cache_key:
+      - citool-v1
+      - agent: os
+      - agent: arch
+      - checksum:
+          - .buildkite/scripts/build-citool.sh
+          - src/ci/citool/**
+          - src/build_helper/**
+          - src/stage0
+          - .buildkite/config.yml
+          - src/ci/github-actions/jobs.yml
+          - src/ci/channel
+    target_paths:
+      - build/citool/debug/citool
+
+  # Branch-scoped ARM64 sccache (registry: rust-sccache)
   - name: aarch64_sccache
     cache_key:
       - aarch64-llvm-22-sccache-v1

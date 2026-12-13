@@ -203,9 +203,6 @@ else
     echo "Using Docker tmpfs for /checkout/obj/build/${host_triple}/{test,doc}"
     extra_args+=(--tmpfs "/checkout/obj/build/${host_triple}/test:rw,exec,size=12g,uid=1000,gid=1000")
     extra_args+=(--tmpfs "/checkout/obj/build/${host_triple}/doc:rw,exec,size=6g,uid=1000,gid=1000")
-    if [ "${USE_TMPFS_TMPDIR:-0}" = "1" ]; then
-      extra_args+=(--env "TMPDIR=/checkout/obj/build/${host_triple}/test/.tmp")
-    fi
   fi
 fi
 
@@ -269,10 +266,6 @@ if id -u user >/dev/null 2>&1; then
 fi
 mkdir -p /checkout/obj/tmp /checkout/obj/cores
 touch /checkout/obj/github-summary.md
-if [ -n "${TMPDIR:-}" ]; then
-  mkdir -p "${TMPDIR}"
-  chown "${u}:${u}" "${TMPDIR}"
-fi
 if [ -f /sccache-cache/sccache.tar ] && [ -d /sccache ]; then
   echo "Extracting restored sccache archive into /sccache..."
   tar -xf /sccache-cache/sccache.tar -C /sccache

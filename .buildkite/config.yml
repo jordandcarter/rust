@@ -143,7 +143,7 @@ sharded_groups:
       - key: test-aarch64-llvm-22-stage0
         label: ":arm: test-aarch64-gnu-llvm-22 (bootstrap & stage0)"
         from_job: test-aarch64-gnu-llvm-22-2
-        queue: linux-arm64-medium
+        queue: linux-arm64-small
         env:
           SKIP_SUBMODULES: "src/llvm-project,src/gcc"
         x_test:
@@ -240,27 +240,29 @@ sharded_groups:
             - tests/debuginfo
             - tests/ui-fulldeps
             - tests/pretty
+            - tests/rustdoc-html
+            - tests/rustdoc-js
+            - tests/rustdoc-ui
+            - tests/rustdoc-json
 
       - key: test-aarch64-llvm-22-set1-cargo
-        label: ":arm: test-aarch64-gnu-llvm-22 (set1: run-make & run-make-cargo)"
+        label: ":arm: test-aarch64-gnu-llvm-22 (set1: run-make-cargo)"
         from_job: test-aarch64-gnu-llvm-22-1
         depends_on: [build-aarch64-llvm-22-stage2, build-aarch64-llvm-22-cargo]
-        queue: linux-arm64-large
+        queue: linux-arm64-medium
         env:
           CODEGEN_BACKENDS: llvm
           SKIP_SUBMODULES: "src/llvm-project,src/gcc"
           RESTORE_STAGE_ARTIFACT: "aarch64-llvm-22-stage2,aarch64-llvm-22-cargo"
-          USE_TMPFS_TMPDIR: "1"
         x_test:
           stage: 2
           keep_stage: stage2
           skip: *set1_filters
           targets:
-            - tests/run-make
             - tests/run-make-cargo
 
       - key: test-aarch64-llvm-22-set1-lib
-        label: ":arm: test-aarch64-gnu-llvm-22 (set1: library)"
+        label: ":arm: test-aarch64-gnu-llvm-22 (set1: library & run-make)"
         from_job: test-aarch64-gnu-llvm-22-1
         depends_on: [build-aarch64-llvm-22-stage2]
         queue: linux-arm64-xl
@@ -273,8 +275,12 @@ sharded_groups:
           keep_stage: stage2
           targets:
             - library
+            - tests/run-make
           skip:
             - library/stdarch/crates/stdarch-verify
+            - tidy
+            - compiler
+            - src
 
       - key: test-aarch64-llvm-22-set1-other
         label: ":arm: test-aarch64-gnu-llvm-22 (set1: catch-all)"
