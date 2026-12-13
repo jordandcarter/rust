@@ -532,7 +532,7 @@ impl AnnotateSnippetEmitter {
         } else if self.ui_testing || cfg!(miri) {
             DEFAULT_TERM_WIDTH
         } else {
-            termize::dimensions().map(|(w, _)| w).unwrap_or(DEFAULT_TERM_WIDTH)
+            termize::dimensions().map_or(DEFAULT_TERM_WIDTH, |(w, _)| w)
         };
         let decor_style = match self.theme {
             OutputTheme::Ascii => annotate_snippets::renderer::DecorStyle::Ascii,

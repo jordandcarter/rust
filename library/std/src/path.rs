@@ -3611,7 +3611,7 @@ impl Path {
     #[stable(feature = "path_ext", since = "1.5.0")]
     #[must_use]
     pub fn is_file(&self) -> bool {
-        fs::metadata(self).map(|m| m.is_file()).unwrap_or(false)
+        fs::metadata(self).is_ok_and(|m| m.is_file())
     }
 
     /// Returns `true` if the path exists on disk and is pointing at a directory.
@@ -3638,7 +3638,7 @@ impl Path {
     #[stable(feature = "path_ext", since = "1.5.0")]
     #[must_use]
     pub fn is_dir(&self) -> bool {
-        fs::metadata(self).map(|m| m.is_dir()).unwrap_or(false)
+        fs::metadata(self).is_ok_and(|m| m.is_dir())
     }
 
     /// Returns `true` if the path exists on disk and is pointing at a symbolic link.
@@ -3671,7 +3671,7 @@ impl Path {
     #[must_use]
     #[stable(feature = "is_symlink", since = "1.58.0")]
     pub fn is_symlink(&self) -> bool {
-        fs::symlink_metadata(self).map(|m| m.is_symlink()).unwrap_or(false)
+        fs::symlink_metadata(self).is_ok_and(|m| m.is_symlink())
     }
 
     /// Converts a [`Box<Path>`](Box) into a [`PathBuf`] without copying or
