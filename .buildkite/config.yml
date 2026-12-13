@@ -163,7 +163,7 @@ sharded_groups:
       - key: build-aarch64-llvm-22-stage1
         label: ":arm: build-aarch64-gnu-llvm-22 (stage 1)"
         from_job: test-aarch64-gnu-llvm-22-1
-        queue: linux-arm64-xl
+        queue: linux-arm64-large
         cache: arm64_build
         env:
           CODEGEN_BACKENDS: llvm
@@ -181,7 +181,7 @@ sharded_groups:
         label: ":arm: build-aarch64-gnu-llvm-22 (stage 2)"
         from_job: test-aarch64-gnu-llvm-22-1
         depends_on: [build-aarch64-llvm-22-stage1]
-        queue: linux-arm64-xl
+        queue: linux-arm64-large
         cache: arm64_build
         env:
           CODEGEN_BACKENDS: llvm
@@ -215,10 +215,10 @@ sharded_groups:
           src/tools/cargo
 
       - key: test-aarch64-llvm-22-set1-ui
-        label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui & compiletest)"
+        label: ":arm: test-aarch64-gnu-llvm-22 (set1: ui & coverage)"
         from_job: test-aarch64-gnu-llvm-22-1
         depends_on: [build-aarch64-llvm-22-stage2]
-        queue: linux-arm64-xl
+        queue: linux-arm64-large
         env:
           SKIP_SUBMODULES: "src/llvm-project,src/gcc"
           RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
@@ -228,9 +228,26 @@ sharded_groups:
           skip: &set1_filters [tidy, compiler, src]
           targets:
             - tests/ui
-            - tests/crashes
+            - tests/ui-fulldeps
             - tests/coverage
             - tests/coverage-run-rustdoc
+
+      - key: test-aarch64-llvm-22-set1-lib
+        label: ":arm: test-aarch64-gnu-llvm-22 (set1: run-make & compiletest)"
+        from_job: test-aarch64-gnu-llvm-22-1
+        depends_on: [build-aarch64-llvm-22-stage2]
+        queue: linux-arm64-large
+        env:
+          SKIP_SUBMODULES: src/gcc
+          SPARSE_LLVM_COMPILER_RT: "1"
+          RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
+        x_test:
+          stage: 2
+          keep_stage: stage2
+          skip: *set1_filters
+          targets:
+            - tests/run-make
+            - tests/crashes
             - tests/mir-opt
             - tests/codegen-llvm
             - tests/codegen-units
@@ -238,7 +255,6 @@ sharded_groups:
             - tests/assembly-llvm
             - tests/incremental
             - tests/debuginfo
-            - tests/ui-fulldeps
             - tests/pretty
             - tests/rustdoc-html
             - tests/rustdoc-js
@@ -261,11 +277,11 @@ sharded_groups:
           targets:
             - tests/run-make-cargo
 
-      - key: test-aarch64-llvm-22-set1-lib
-        label: ":arm: test-aarch64-gnu-llvm-22 (set1: library & run-make)"
+      - key: test-aarch64-llvm-22-set1-std
+        label: ":arm: test-aarch64-gnu-llvm-22 (set1: library)"
         from_job: test-aarch64-gnu-llvm-22-1
         depends_on: [build-aarch64-llvm-22-stage2]
-        queue: linux-arm64-xl
+        queue: linux-arm64-large
         env:
           SKIP_SUBMODULES: src/gcc
           SPARSE_LLVM_COMPILER_RT: "1"
@@ -275,7 +291,6 @@ sharded_groups:
           keep_stage: stage2
           targets:
             - library
-            - tests/run-make
           skip:
             - library/stdarch/crates/stdarch-verify
             - tidy
@@ -341,7 +356,7 @@ sharded_groups:
         label: ":arm: test-aarch64-gnu-llvm-22 (set2: rust-analyzer)"
         from_job: test-aarch64-gnu-llvm-22-2
         depends_on: [build-aarch64-llvm-22-stage2]
-        queue: linux-arm64-xl
+        queue: linux-arm64-large
         env:
           SKIP_SUBMODULES: "src/llvm-project,src/gcc"
           RESTORE_STAGE_ARTIFACT: aarch64-llvm-22-stage2
