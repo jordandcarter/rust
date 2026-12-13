@@ -8,6 +8,7 @@ caches:
           - .buildkite/scripts/build-citool.sh
           - src/ci/citool/**
           - src/build_helper/**
+          - src/stage0
           - .buildkite/config.yml
           - src/ci/github-actions/jobs.yml
           - src/ci/channel
