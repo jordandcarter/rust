@@ -672,7 +672,7 @@ impl<'a> Components<'a> {
         if !HAS_PREFIXES {
             return 0;
         }
-        self.prefix.as_ref().map(Prefix::len).unwrap_or(0)
+        self.prefix.as_ref().map_or(0, Prefix::len)
     }
 
     #[inline]
@@ -680,7 +680,7 @@ impl<'a> Components<'a> {
         if !HAS_PREFIXES {
             return false;
         }
-        self.prefix.as_ref().map(Prefix::is_verbatim).unwrap_or(false)
+        self.prefix.as_ref().is_some_and(Prefix::is_verbatim)
     }
 
     /// how much of the prefix is left from the point of view of iteration?
@@ -1342,7 +1342,7 @@ impl PathBuf {
     fn _push(&mut self, path: &Path) {
         // in general, a separator is needed if the rightmost byte is not a separator
         let buf = self.inner.as_encoded_bytes();
-        let mut need_sep = buf.last().map(|c| !is_sep_byte(*c)).unwrap_or(false);
+        let mut need_sep = buf.last().is_some_and(|c| !is_sep_byte(*c));
 
         let self_comps = self.components();
         let self_prefix_len = self_comps.prefix_len();

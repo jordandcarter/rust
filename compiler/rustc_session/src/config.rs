@@ -3052,7 +3052,7 @@ pub mod nightly_options {
                 let values = matches.opt_strs(opt.name);
                 let disallowed_flags = values
                     .iter()
-                    .map(|flag| flag.split_once("=").map(|(k, _)| k).unwrap_or(flag))
+                    .map(|flag| flag.split_once('=').map_or(flag.as_str(), |(key, _)| key))
                     .filter(|flag| !unstable_features.allow_unstable_compiler_flag(flag))
                     .collect::<Vec<_>>();
                 if disallowed_flags.is_empty() {
